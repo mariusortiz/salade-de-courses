@@ -14,16 +14,112 @@ static func creer(pilote: Dictionary, vehicule: Dictionary = {}, en_avion := fal
 		push_warning("Modèle introuvable pour %s : %s. On garde les formes simples." % [pilote["nom"], chemin])
 
 	var kart := Node3D.new()
+	var forme: String = vehicule.get("forme", "kart")
 	if en_avion:
-		_avion(kart, Color(pilote["kart"]), vehicule.get("forme", "kart"))
+		_avion(kart, Color(pilote["kart"]), forme)
+	elif MODELES.has(forme) and _vehicule_en_modele(kart, Color(pilote["kart"]), MODELES[forme]):
+		# Le véhicule est un modèle 3D : le fruit s'assoit dedans, à la place prévue.
+		var siege := Node3D.new()
+		siege.position = MODELES[forme][2]
+		kart.add_child(siege)
+		_volant(siege)
+		_pilote(siege, pilote)
+		return kart
 	else:
-		_kart(kart, Color(pilote["kart"]), vehicule.get("forme", "kart"))
+		_kart(kart, Color(pilote["kart"]), forme)
 	# Sur une planche à roulettes, le fruit est debout, et il n'y a pas de plaque à numéro.
-	var debout: bool = not en_avion and vehicule.get("forme", "kart") in ["skate", "longboard"]
+	var debout: bool = not en_avion and forme in ["skate", "longboard"]
 	if not debout:
 		_plaque(kart, pilote)
 	_pilote(kart, pilote, debout)
 	return kart
+
+
+# ── Les véhicules en modèles 3D ──────────────────────────────
+
+# Certains véhicules sont des modèles 3D du dossier modeles/vehicules/ (voir modeles/CREDITS.md).
+# Pour chaque forme : le fichier, sa taille, et où asseoir le fruit.
+# Les autres formes sont assemblées à partir de formes simples, plus bas.
+const MODELES := {
+	"kart": ["kart-oobi", 2.1, Vector3(0, 0.0, 0.0)],
+	"bolide": ["race", 1.55, Vector3(0, -0.05, 0.25)],
+}
+
+const GRIS := "res://modeles/vehicules/colormap-gris.png"
+
+static var teintes := {}  # les matières déjà teintées, pour ne pas les refaire
+
+
+# Pose le modèle du véhicule dans « kart », à la couleur du pilote. Répond false si le fichier manque.
+static func _vehicule_en_modele(kart: Node3D, couleur: Color, modele: Array) -> bool:
+	var chemin := "res://modeles/vehicules/%s.glb" % modele[0]
+	if not ResourceLoader.exists(chemin):
+		return false
+	var scene: Node3D = load(chemin).instantiate()
+	# Ces modèles regardent vers l'arrière : on les retourne, et on les met à la bonne taille.
+	var retourne := Basis(Vector3.UP, PI).scaled(Vector3.ONE * float(modele[1]))
+	var tournantes: Array = []
+	var directrices: Array = []
+	var pieces: Array = scene.find_children("*", "MeshInstance3D", true, false)
+	if scene is MeshInstance3D:
+		pieces.append(scene)
+	for piece: MeshInstance3D in pieces:
+		if piece.name == "character":
+			continue  # le petit pilote du modèle : c'est notre fruit qui conduit
+		var place := Transform3D.IDENTITY
+		var noeud: Node = piece
+		while noeud != scene:
+			place = (noeud as Node3D).transform * place
+			noeud = noeud.get_parent()
+		var copie := MeshInstance3D.new()
+		copie.mesh = piece.mesh
+		if "wheel" in piece.name:
+			# Une roue : elle tourne (voir kart.gd), et celles de devant suivent le volant.
+			var pivot := Node3D.new()
+			pivot.position = retourne * place.origin
+			kart.add_child(pivot)
+			var roue := Node3D.new()
+			pivot.add_child(roue)
+			copie.basis = retourne * place.basis
+			roue.add_child(copie)
+			tournantes.append(roue)
+			if "front" in piece.name:
+				directrices.append(pivot)
+		else:
+			# La carrosserie prend la couleur du kart du pilote.
+			copie.transform = Transform3D(retourne, Vector3.ZERO) * place
+			for s in copie.mesh.get_surface_count():
+				copie.set_surface_override_material(s, _teinte(copie.mesh.surface_get_material(s), couleur))
+			kart.add_child(copie)
+	scene.free()
+	kart.set_meta("roues", tournantes)
+	kart.set_meta("directrices", directrices)
+	return true
+
+
+static func _teinte(matiere: Material, couleur: Color) -> Material:
+	if not matiere is StandardMaterial3D:
+		return matiere
+	var cle := str(matiere.get_rid()) + couleur.to_html()
+	if not teintes.has(cle):
+		# On remplace les couleurs du modèle par leur version en gris (modeles/vehicules/colormap-gris.png),
+		# puis on teinte : ce qui était coloré prend la couleur du pilote, ce qui était sombre reste sombre.
+		var teinte: StandardMaterial3D = matiere.duplicate()
+		if ResourceLoader.exists(GRIS):
+			teinte.albedo_texture = load(GRIS)
+		teinte.albedo_color = couleur.lightened(0.15)
+		teintes[cle] = teinte
+	return teintes[cle]
+
+
+# Le volant, pour que les mains du fruit tiennent quelque chose.
+static func _volant(siege: Node3D) -> void:
+	var sombre := _matiere(Color("#2b2f3a"))
+	_membre(siege, Vector3(0, 0.55, -0.6), Vector3(0, 0.95, -0.25), 0.04, _metal())
+	var cercle := TorusMesh.new()
+	cercle.inner_radius = 0.15
+	cercle.outer_radius = 0.22
+	_ajouter(siege, cercle, sombre, Vector3(0, 0.97, -0.22)).rotation.x = 0.72
 
 
 # ── Le kart ──────────────────────────────────────────────────

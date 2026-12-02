@@ -206,7 +206,11 @@ rangés dans `modeles/`. Pour en ajouter un : déposer le fichier `.glb` dans un
 l'appeler par son nom dans `jeu/decor.gd`, par exemple `"nature/PineTree_1"` (voir `_arbres` ou
 `_rochers`, qui montrent comment en poser beaucoup d'un coup).
 
-Les fruits, les karts et les boss sont assemblés à partir de formes simples (boules, tubes, boîtes). Pour remplacer un fruit par un modèle :
+Le kart et le bolide sont aussi des modèles (dossier `modeles/vehicules/`) : le jeu enlève leur petit
+pilote, assoit le fruit à sa place, fait tourner leurs roues et les teinte à la couleur du pilote.
+Pour passer un autre véhicule en modèle, ajouter une ligne dans `MODELES`, en haut de `jeu/fruit.gd`.
+
+Les fruits, les autres véhicules, les avions et les boss sont assemblés à partir de formes simples (boules, tubes, boîtes). Pour remplacer un fruit par un modèle :
 
 1. Trouver un modèle gratuit au format `.glb`. Bonnes adresses, sous licence CC0 (libre, sans obligation) :
    [Kenney](https://kenney.nl/assets), [Quaternius](https://quaternius.com), [Poly Pizza](https://poly.pizza)
