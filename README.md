@@ -190,7 +190,8 @@ Le reste du code est dans `jeu/` :
 - `course.gd` gère le départ, les touches, les bonus, les écrans des joueurs et le classement ;
 - `magasin.gd` tient le porte-monnaie et le garage ;
 - `defi.gd` tire au sort le défi du jour et garde les étoiles ;
-- `main.gd` gère le menu (avec l'aperçu du pilote et le plan du circuit), le classement et la musique.
+- `main.gd` gère l'écran titre, le menu (avec l'aperçu du pilote et le plan du circuit), le classement et la musique. Les couleurs des menus sont tout en haut du fichier ;
+- `polices.gd` charge les polices du dossier `polices/` : Lilita One pour les titres, Fredoka pour les textes (toutes les deux libres, licence OFL).
 
 ## Ajouter un circuit ou un décor
 
@@ -243,6 +244,7 @@ Chaque kart doit arriver. « Retours en piste » compte les fois où un kart est
 Pour voir tous les pilotes de face dans une image : `godot --path . -- --galerie=/chemin/image.png`.
 Ajouter `--avions` juste après `--` pour faire la même chose dans le mode Avions.
 Pour voir tous les boss : `godot --path . -- --galerie-boss=/chemin/image.png`.
+Pour photographier l'écran titre ou le menu : `--titre=/chemin/image.png`, `--menu=/chemin/image.png`.
 
 Faire jouer un duel par l'ordinateur (ici contre le boss du chapitre 3, les chapitres se comptent à partir de 0) :
 

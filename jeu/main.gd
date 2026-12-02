@@ -21,16 +21,28 @@ const Histoire = preload("res://jeu/histoire.gd")
 const Boss = preload("res://jeu/boss.gd")
 const Meteo = preload("res://donnees/meteo.gd")
 
-# Les couleurs du menu.
-const FOND := Color("#101629")
-const CARTE := Color("#1c2440")
-const CARTE_CLAIRE := Color("#2c3763")
-const ACCENT := Color("#ff6b3d")
-const JAUNE := Color("#ffd54f")
-const TEXTE := Color("#f4f6ff")
-const DISCRET := Color("#9aa6c7")
+# Les couleurs du menu : un fond bleu, des cartes blanches, des boutons bien colorés.
+const FOND := Color("#1e6fe0")        # le bas du fond (le haut est plus clair)
+const FOND_HAUT := Color("#3fb4ff")
+const CARTE := Color("#ffffff")
+const CARTE_CLAIRE := Color("#e4ebf7")  # les boutons au repos, les pastilles vides
+const ACCENT := Color("#ff4b3e")        # le bouton principal
+const JAUNE := Color("#ffd21f")         # ce qui est choisi, ce qui est gagné
+const OR := Color("#e07f00")            # le jaune, quand c'est du texte sur une carte blanche
+const TEXTE := Color("#1b2a4a")
+const DISCRET := Color("#6b7a99")
 
-var GRAS := FontVariation.new()  # la police des titres, en plus épais
+const Polices = preload("res://jeu/polices.gd")
+const Modeles = preload("res://jeu/modeles.gd")
+
+var GRAS: Font = Polices.gras()     # les boutons, les petits titres
+var TITRE: Font = Polices.titre()   # les grands titres
+var rayures: TextureRect            # les rayures du fond, qui glissent doucement
+var scene_titre: Node3D             # l'écran titre : sa scène en 3D
+var titre_ecran: Control            # et ce qui est écrit dessus
+var logo: Control
+var defilants: Array = []           # le décor de l'écran titre, qui défile
+var bolides: Array = []             # les karts de l'écran titre
 
 var choix := {"joueurs": 1, "pilotes": [0, 1], "vehicules": [0, 0], "circuit": 0, "tours": 3, "avions": false, "onglet": 0, "epreuve": 1, "skate": false, "planches": [0, 0], "coupe": 0, "skins": [0, 0], "chapitre": -1, "meteo": ""}
 var menu: Control
@@ -63,7 +75,8 @@ var musique := AudioStreamPlayer.new()
 
 func _ready() -> void:
 	get_window().title = R.TITRE
-	GRAS.variation_embolden = 0.9
+	# La police de tous les textes du jeu.
+	ThemeDB.get_default_theme().default_font = Polices.corps()
 	add_child(musique)
 	for option in OS.get_cmdline_user_args():
 		if option == "--simulation":
@@ -76,6 +89,12 @@ func _ready() -> void:
 			essai_bonus = option.trim_prefix("--essai-bonus=")
 		elif option.begins_with("--essai-derapage="):
 			essai_derapage = option.trim_prefix("--essai-derapage=")
+		elif option.begins_with("--titre="):
+			_montrer_titre()
+			await get_tree().create_timer(1.5).timeout
+			get_viewport().get_texture().get_image().save_png(option.trim_prefix("--titre="))
+			get_tree().quit()
+			return
 		elif option.begins_with("--menu="):
 			_montrer_menu()
 			await get_tree().create_timer(1.0).timeout
@@ -187,7 +206,154 @@ func _ready() -> void:
 				volant = -1.0
 			return [Vector2(volant, 1.0), [t >= 2.0 and t < 3.0, false, false, false, t >= 4.5]]
 	else:
+		_montrer_titre()
+
+
+# ── L'écran titre ────────────────────────────────────────────
+
+# L'écran titre : les fruits foncent vers nous sur une route qui défile, sous le nom du jeu.
+func _montrer_titre() -> void:
+	_nettoyer()
+	_jouer(R.MUSIQUE_MENU)
+	scene_titre = Node3D.new()
+	add_child(scene_titre)
+
+	# Le ciel et le soleil.
+	var bleu := ProceduralSkyMaterial.new()
+	bleu.sky_top_color = Color(R.COULEUR_CIEL[0])
+	bleu.sky_horizon_color = Color(R.COULEUR_CIEL[1])
+	bleu.ground_horizon_color = Color(R.COULEUR_CIEL[1])
+	bleu.ground_bottom_color = Color(R.COULEUR_HERBE[0])
+	var ciel := Sky.new()
+	ciel.sky_material = bleu
+	var air := Environment.new()
+	air.background_mode = Environment.BG_SKY
+	air.sky = ciel
+	air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	air.ambient_light_color = Color("#dbe9ff")
+	air.ambient_light_energy = 0.75
+	air.fog_enabled = true
+	air.fog_light_color = Color(R.COULEUR_CIEL[1])
+	air.fog_density = 0.004
+	var monde := WorldEnvironment.new()
+	monde.environment = air
+	scene_titre.add_child(monde)
+	var soleil := DirectionalLight3D.new()
+	soleil.rotation_degrees = Vector3(-48, 150, 0)
+	soleil.shadow_enabled = true
+	soleil.light_color = Color("#fff4dc")
+	scene_titre.add_child(soleil)
+
+	# L'herbe et la route.
+	var pre := PlaneMesh.new()
+	pre.size = Vector2(900, 900)
+	_poser_au_titre(pre, Color(R.COULEUR_HERBE[1]).darkened(0.12), Vector3(0, -0.05, 150))
+	var route := BoxMesh.new()
+	route.size = Vector3(15, 0.1, 700)
+	_poser_au_titre(route, Color(R.COULEUR_ROUTE[0]), Vector3(0, -0.04, 150))
+	# Ce qui défile : les pointillés, les vibreurs rouges et blancs, les arbres.
+	var tiret := BoxMesh.new()
+	tiret.size = Vector3(0.4, 0.04, 4.0)
+	var bloc := BoxMesh.new()
+	bloc.size = Vector3(1.0, 0.24, 5.0)
+	for i in 24:
+		defilants.append(_poser_au_titre(tiret, Color(R.COULEUR_LIGNES[1]), Vector3(0, 0.03, -20.0 + i * 10.0)))
+		for cote: float in [-1.0, 1.0]:
+			defilants.append(_poser_au_titre(bloc, Color(R.COULEUR_BARRIERES[i % 2]), Vector3(cote * 8.0, 0.08, -20.0 + i * 10.0)))
+	var arbres := ["nature/CommonTree_1", "nature/PineTree_2", "nature/CommonTree_3", "potager/Apple_4", "nature/BirchTree_1", "nature/PineTree_4", "nature/CommonTree_5", "potager/Orange_4"]
+	for i in 26:
+		var cote := -1.0 if i % 2 == 0 else 1.0
+		var ou := Vector3(cote * (13.0 + (i * 7) % 23), 0, -20.0 + i * 9.2)
+		defilants.append(Modeles.poser(scene_titre, arbres[i % arbres.size()], Modeles.ici(ou, i * 1.3, 2.6 + (i % 3) * 0.6)))
+
+	# Les fruits, en flèche : [numéro du pilote, numéro du véhicule, où].
+	for b in [[0, 0, Vector3(0, 0, -1.0)], [4, 2, Vector3(-3.7, 0, 1.2)], [2, 1, Vector3(3.7, 0, 1.2)], [3, 5, Vector3(-7.2, 0, 4.0)], [5, 0, Vector3(7.2, 0, 4.0)], [1, 4, Vector3(0, 0, 6.0)]]:
+		var kart: Node3D = Fruit.creer(Pilotes.PILOTES[b[0]], Vehicules.VEHICULES[b[1]])
+		kart.position = b[2]
+		scene_titre.add_child(kart)
+		bolides.append(kart)
+	var camera := Camera3D.new()
+	camera.fov = 48.0
+	scene_titre.add_child(camera)
+	camera.position = Vector3(0, 1.9, -12.5)
+	camera.look_at(Vector3(0, 2.7, 0))
+	camera.current = true
+
+	# Le nom du jeu, et le bouton pour jouer.
+	titre_ecran = Control.new()
+	titre_ecran.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(titre_ecran)
+	logo = VBoxContainer.new()
+	logo.add_theme_constant_override("separation", -34)
+	logo.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	logo.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	logo.offset_top = 22
+	titre_ecran.add_child(logo)
+	var mots: Array = R.TITRE.split(" ", false, 1)
+	for i in mots.size():
+		var mot := _texte(logo, str(mots[i]), 150 if i == 0 else 100, Color.WHITE if i > 0 else JAUNE.lightened(0.1), true)
+		mot.add_theme_color_override("font_color", JAUNE if i == 0 else Color.WHITE)
+		mot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		mot.add_theme_color_override("font_outline_color", TEXTE)
+		mot.add_theme_constant_override("outline_size", 26 if i == 0 else 20)
+		mot.add_theme_color_override("font_shadow_color", Color(TEXTE, 0.55))
+		mot.add_theme_constant_override("shadow_offset_y", 10)
+		mot.add_theme_constant_override("shadow_offset_x", 0)
+		mot.add_theme_constant_override("shadow_outline_size", 26 if i == 0 else 20)
+	var bas := VBoxContainer.new()
+	bas.add_theme_constant_override("separation", 10)
+	bas.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bas.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bas.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bas.offset_bottom = -16
+	titre_ecran.add_child(bas)
+	var jouer := _bouton("Jouer", ACCENT, Color.WHITE, 36)
+	jouer.custom_minimum_size.x = 280
+	jouer.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	jouer.pressed.connect(_montrer_menu)
+	bas.add_child(jouer)
+	jouer.grab_focus()
+	var astuce := _texte(bas, "Clique, ou appuie sur Entrée", 17, Color.WHITE, true)
+	astuce.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	astuce.add_theme_color_override("font_color", Color.WHITE)
+	astuce.add_theme_color_override("font_outline_color", TEXTE)
+	astuce.add_theme_constant_override("outline_size", 8)
+
+
+func _poser_au_titre(forme: Mesh, couleur: Color, ou: Vector3) -> MeshInstance3D:
+	var matiere := StandardMaterial3D.new()
+	matiere.albedo_color = couleur
+	var m := MeshInstance3D.new()
+	m.mesh = forme
+	m.material_override = matiere
+	m.position = ou
+	scene_titre.add_child(m)
+	return m
+
+
+# Sur l'écran titre, n'importe quelle touche ou n'importe quel bouton de manette lance le menu.
+func _unhandled_input(evenement: InputEvent) -> void:
+	if scene_titre != null and is_instance_valid(scene_titre) and (evenement is InputEventKey or evenement is InputEventJoypadButton) and evenement.is_pressed():
 		_montrer_menu()
+
+
+# L'écran titre bouge : le décor défile, les karts se balancent, le nom du jeu respire.
+func _animer_le_titre(dt: float) -> void:
+	for d in defilants:
+		d.position.z += 26.0 * dt
+		if d.position.z > 220.0:
+			d.position.z -= 240.0
+	for i in bolides.size():
+		var kart: Node3D = bolides[i]
+		kart.position.y = 0.06 * absf(sin(angle * 9.0 + i * 1.7))
+		kart.position.x += sin(angle * 1.3 + i * 2.1) * 0.25 * dt
+		kart.rotation.z = sin(angle * 1.3 + i * 2.1 + 1.0) * 0.04
+		kart.rotation.y = sin(angle * 1.3 + i * 2.1 + 1.6) * 0.07
+		for roue in kart.get_meta("roues", []):
+			roue.rotate_x(-26.0 * dt / 0.34)
+	logo.pivot_offset = logo.size / 2.0
+	logo.rotation = deg_to_rad(-3.0 + sin(angle * 1.4) * 1.2)
+	logo.scale = Vector2.ONE * (1.0 + 0.025 * sin(angle * 2.8))
 
 
 # ── Le menu ──────────────────────────────────────────────────
@@ -199,10 +365,7 @@ func _montrer_menu() -> void:
 	grand_prix = {}
 	aventure = {}
 	tournants.clear()
-	menu = ColorRect.new()
-	menu.color = FOND
-	menu.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(menu)
+	menu = _fond()
 	var marge := MarginContainer.new()
 	marge.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for cote in ["left", "right"]:
@@ -228,11 +391,12 @@ func _montrer_menu() -> void:
 			choix["vehicules"][j] = 0
 
 	# En haut : le titre, puis le mode, le nombre de joueurs et le nombre de tours.
+	var haut := _bandeau(page, true)
 	var entete := HBoxContainer.new()
 	entete.add_theme_constant_override("separation", 12)
-	page.add_child(entete)
-	var titre := _texte(entete, R.TITRE, 32, TEXTE, true)
-	titre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	haut.add_child(entete)
+	var nom_du_jeu := _texte(entete, R.TITRE, 32, TEXTE, true)
+	nom_du_jeu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_texte(entete, "%d graines" % Magasin.graines(), 17, JAUNE, true).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var boutique := _bouton("Magasin", CARTE_CLAIRE, JAUNE, 17)
 	boutique.pressed.connect(func():
@@ -255,7 +419,7 @@ func _montrer_menu() -> void:
 	# Juste dessous : l'épreuve, et sa règle.
 	var ligne := HBoxContainer.new()
 	ligne.add_theme_constant_override("separation", 16)
-	page.add_child(ligne)
+	haut.add_child(ligne)
 	_reglette(ligne, "Épreuve", Modes.EPREUVES.map(func(e): return e["nom"]), choix["epreuve"], func(i): choix["epreuve"] = i)
 	var regle := _texte(ligne, epreuve["texte"] + ("" if epreuve["avions"] else " (En kart seulement.)"), 14, DISCRET)
 	regle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -282,9 +446,7 @@ func _montrer_menu() -> void:
 		_carte_des_defis(droite)
 
 	# En bas : le rappel des touches et le bouton pour partir.
-	var pied := HBoxContainer.new()
-	pied.add_theme_constant_override("separation", 20)
-	page.add_child(pied)
+	var pied := _bandeau(page)
 	var aide := _texte(pied, _aide(), 15, DISCRET)
 	aide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -345,9 +507,7 @@ func _menu_du_skate(page: Control) -> void:
 	bas.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	bas.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 
-	var pied := HBoxContainer.new()
-	pied.add_theme_constant_override("separation", 20)
-	page.add_child(pied)
+	var pied := _bandeau(page)
 	var aide := _texte(pied, _aide(), 15, DISCRET)
 	aide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -388,7 +548,7 @@ func _carte_du_joueur(parent: Control, j: int) -> void:
 
 	_apercu(carte, pilote, vehicule, choix["avions"] and not choix["skate"])
 
-	_selecteur(carte, pilote["nom"], Color(pilote["couleur"]).lightened(0.35), 26,
+	_selecteur(carte, pilote["nom"], Color(pilote["couleur"]).lightened(0.2), 28,
 		func(): choix["pilotes"][j] = _pilote_voisin(choix["pilotes"][j], -1),
 		func(): choix["pilotes"][j] = _pilote_voisin(choix["pilotes"][j], 1))
 	if avec_skins:
@@ -495,11 +655,9 @@ func _plateau(parent: Control, modele: Node3D, couleur: Color, grand: bool, etro
 
 # Le magasin a deux rayons : les voitures et les avions. On paie avec les graines gagnées en course.
 func _montrer_le_magasin(page: Control) -> void:
-	var entete := HBoxContainer.new()
-	entete.add_theme_constant_override("separation", 22)
-	page.add_child(entete)
-	var titre := _texte(entete, "Le magasin", 36, TEXTE, true)
-	titre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var entete := _bandeau(page)
+	var nom_du_rayon := _texte(entete, "Le magasin", 34, TEXTE, true)
+	nom_du_rayon.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var graines: int = Magasin.graines()
 	_texte(entete, "%d graines" % graines, 20, JAUNE, true).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_reglette(entete, "Rayon", ["Voitures", "Avions", "Pilotes"], 2 if rayon_pilotes else (1 if rayon_avions else 0), func(i):
@@ -546,7 +704,7 @@ func _montrer_le_magasin(page: Control) -> void:
 		if Magasin.possede(numero, rayon_avions):
 			var a_nous := _bouton("Dans ton garage", CARTE, JAUNE, 16)
 			a_nous.disabled = true
-			a_nous.add_theme_color_override("font_disabled_color", JAUNE)
+			a_nous.add_theme_color_override("font_disabled_color", OR)
 			a_nous.add_theme_stylebox_override("disabled", a_nous.get_theme_stylebox("normal"))
 			carte.add_child(a_nous)
 		else:
@@ -566,7 +724,7 @@ func _montrer_le_magasin(page: Control) -> void:
 			trop_cher.add_theme_stylebox_override("disabled", trop_cher.get_theme_stylebox("normal"))
 			carte.add_child(trop_cher)
 
-	var aide := _texte(page, "On gagne des graines en finissant une course (plus on est bien classé, plus on en gagne), en réussissant les défis des circuits et en gagnant des étoiles au défi du jour.", 15, DISCRET)
+	var aide := _texte(page, "On gagne des graines en finissant une course (plus on est bien classé, plus on en gagne), en réussissant les défis des circuits et en gagnant des étoiles au défi du jour.", 15, Color.WHITE)
 	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
@@ -597,7 +755,7 @@ func _rayon_des_pilotes(page: Control, graines: int) -> void:
 		fiche.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		fiche.alignment = BoxContainer.ALIGNMENT_CENTER
 		ligne.add_child(fiche)
-		_texte(fiche, pilote["nom"], 44, Color(pilote["couleur"]).lightened(0.35), true)
+		_entourer(_texte(fiche, pilote["nom"], 48, Color(pilote["couleur"]).lightened(0.2), true), 12)
 		var texte := _texte(fiche, pilote.get("texte", ""), 17, TEXTE)
 		texte.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var points := GridContainer.new()
@@ -638,7 +796,7 @@ func _rayon_des_pilotes(page: Control, graines: int) -> void:
 			barre.add_theme_stylebox_override("fill", plein)
 			fiche.add_child(barre)
 			_texte(fiche, "Il te manque %d graines. Les boss de l'histoire, les coupes et les défis en donnent beaucoup !" % (prix - graines), 15, DISCRET).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var aide := _texte(page, "On gagne des graines en finissant une course, en battant les boss de l'histoire, en gagnant des coupes et en réussissant les défis.", 15, DISCRET)
+	var aide := _texte(page, "On gagne des graines en finissant une course, en battant les boss de l'histoire, en gagnant des coupes et en réussissant les défis.", 15, Color.WHITE)
 	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
@@ -756,7 +914,8 @@ func _carte_de_l_histoire(parent: Control) -> void:
 	var modele := Node3D.new()
 	Boss.creer(modele, boss["allure"], couleur, Color(boss["couleur"][1]))
 	_plateau(carte, modele, couleur, false, false, true)
-	var nom := _texte(carte, boss["nom"], 24, couleur.lightened(0.4), true)
+	var nom := _texte(carte, boss["nom"], 26, couleur.lightened(0.3), true)
+	_entourer(nom)
 	nom.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var paroles := _texte(carte, "« %s »" % boss["defi"], 14, TEXTE)
 	paroles.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -892,12 +1051,69 @@ func _defis_du_circuit(carte: Control) -> void:
 # ── Les briques du menu ──────────────────────────────────────
 
 # Une carte : un panneau arrondi avec un petit titre. Répond la colonne où ranger le contenu.
+# Le fond des menus : un dégradé de bleu, avec de larges rayures claires qui glissent doucement.
+func _fond() -> Control:
+	var fond := Control.new()
+	fond.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fond.clip_contents = true
+	add_child(fond)
+	var teintes := Gradient.new()
+	teintes.set_color(0, FOND_HAUT)
+	teintes.set_color(1, FOND)
+	var degrade := GradientTexture2D.new()
+	degrade.gradient = teintes
+	degrade.fill_from = Vector2(0, 0)
+	degrade.fill_to = Vector2(0.3, 1)
+	var bleu := TextureRect.new()
+	bleu.texture = degrade
+	bleu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bleu.stretch_mode = TextureRect.STRETCH_SCALE
+	bleu.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fond.add_child(bleu)
+	# Les rayures : un petit carreau dessiné une fois, répété partout.
+	var cote := 96
+	var image := Image.create(cote, cote, false, Image.FORMAT_RGBA8)
+	for y in cote:
+		for x in cote:
+			image.set_pixel(x, y, Color(1, 1, 1, 0.07 if (x + y) % cote < cote / 2 else 0.0))
+	rayures = TextureRect.new()
+	rayures.texture = ImageTexture.create_from_image(image)
+	rayures.stretch_mode = TextureRect.STRETCH_TILE
+	rayures.size = Vector2(4200, 2600)
+	rayures.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fond.add_child(rayures)
+	return fond
+
+
+# Une barre blanche arrondie, pour le haut et le bas des menus. vertical : true = on y empile des lignes.
+func _bandeau(parent: Control, vertical := false) -> BoxContainer:
+	var panneau := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = CARTE
+	style.set_corner_radius_all(24)
+	style.set_content_margin_all(10)
+	style.content_margin_left = 20
+	style.content_margin_right = 14
+	style.shadow_color = Color(0.05, 0.15, 0.4, 0.22)
+	style.shadow_size = 8
+	style.shadow_offset = Vector2(0, 4)
+	panneau.add_theme_stylebox_override("panel", style)
+	parent.add_child(panneau)
+	var boite: BoxContainer = VBoxContainer.new() if vertical else HBoxContainer.new()
+	boite.add_theme_constant_override("separation", 8 if vertical else 16)
+	panneau.add_child(boite)
+	return boite
+
+
 func _carte(parent: Control, titre: String) -> VBoxContainer:
 	var panneau := PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = CARTE
-	style.set_corner_radius_all(18)
+	style.set_corner_radius_all(24)
 	style.set_content_margin_all(16)
+	style.shadow_color = Color(0.05, 0.15, 0.4, 0.22)
+	style.shadow_size = 8
+	style.shadow_offset = Vector2(0, 4)
 	panneau.add_theme_stylebox_override("panel", style)
 	parent.add_child(panneau)
 	var colonne := VBoxContainer.new()
@@ -911,11 +1127,18 @@ func _texte(parent: Control, contenu: String, taille: int, couleur: Color, gras 
 	var texte := Label.new()
 	texte.text = contenu
 	texte.add_theme_font_size_override("font_size", taille)
-	texte.add_theme_color_override("font_color", couleur)
+	# Le jaune ne se lit pas sur une carte blanche : pour un texte, on prend sa version foncée.
+	texte.add_theme_color_override("font_color", OR if couleur == JAUNE else couleur)
 	if gras:
-		texte.add_theme_font_override("font", GRAS)
+		texte.add_theme_font_override("font", TITRE if taille >= 22 else GRAS)  # les grands titres ont leur police
 	parent.add_child(texte)
 	return texte
+
+
+# Entoure un texte d'un trait foncé : pour un nom écrit dans la couleur claire d'un pilote ou d'un boss.
+func _entourer(texte: Label, epaisseur := 6) -> void:
+	texte.add_theme_color_override("font_outline_color", TEXTE)
+	texte.add_theme_constant_override("outline_size", epaisseur)
 
 
 # Un petit titre suivi de boutons collés : celui qui est choisi est en jaune.
@@ -944,6 +1167,8 @@ func _selecteur(parent: Control, nom: String, couleur: Color, taille: int, prece
 			var texte := _texte(ligne, nom, taille, couleur, true)
 			texte.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			texte.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			if not couleur in [TEXTE, DISCRET, JAUNE]:
+				_entourer(texte)  # une couleur de pilote, de coupe ou de boss
 		var fleche := _bouton("<" if sens == 0 else ">", CARTE_CLAIRE, TEXTE, 20 if cote >= 44 else 14)
 		fleche.custom_minimum_size.x = cote
 		fleche.pressed.connect(func():
@@ -972,25 +1197,43 @@ func _bouton(texte: String, fond: Color, encre: Color, taille: int) -> Button:
 	var bouton := Button.new()
 	bouton.text = texte
 	bouton.add_theme_font_size_override("font_size", taille)
-	bouton.add_theme_font_override("font", GRAS)
+	bouton.add_theme_font_override("font", TITRE if taille >= 20 else GRAS)
+	# Un bouton en forme de pilule, avec une tranche plus foncée en bas : on dirait qu'il dépasse,
+	# et il s'enfonce quand on appuie dessus.
+	var tranche := 5 if taille >= 20 else 3
 	var style := StyleBoxFlat.new()
 	style.bg_color = fond
-	style.set_corner_radius_all(12)
-	style.set_content_margin_all(8)
-	style.content_margin_left = 16
-	style.content_margin_right = 16
+	style.set_corner_radius_all(40)
+	style.set_content_margin_all(7)
+	style.content_margin_left = 18
+	style.content_margin_right = 18
+	style.content_margin_bottom = 7 + tranche
+	style.border_width_bottom = tranche
+	style.border_color = fond.darkened(0.22)
 	var survol: StyleBoxFlat = style.duplicate()
-	survol.bg_color = fond.lightened(0.12)
+	survol.bg_color = fond.lightened(0.14)
+	var enfonce: StyleBoxFlat = style.duplicate()
+	enfonce.border_width_bottom = 0
+	enfonce.border_width_top = tranche
+	enfonce.border_color = Color(0, 0, 0, 0)
+	enfonce.bg_color = fond.darkened(0.08)
 	var focus: StyleBoxFlat = style.duplicate()
 	focus.draw_center = false
-	focus.border_color = Color.WHITE
-	focus.set_border_width_all(2)
+	focus.border_color = TEXTE
+	focus.set_border_width_all(3)
+	focus.set_expand_margin_all(3)
 	bouton.add_theme_stylebox_override("normal", style)
 	bouton.add_theme_stylebox_override("hover", survol)
-	bouton.add_theme_stylebox_override("pressed", survol)
+	bouton.add_theme_stylebox_override("pressed", enfonce)
 	bouton.add_theme_stylebox_override("focus", focus)
+	# Sur un bouton clair, le texte est foncé (le jaune et l'ancien fond sombre ne s'y liraient pas).
+	var couleur := encre
+	if encre == FOND:
+		couleur = TEXTE
+	elif encre == JAUNE:
+		couleur = OR
 	for etat in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		bouton.add_theme_color_override(etat, encre)
+		bouton.add_theme_color_override(etat, couleur)
 	return bouton
 
 
@@ -1014,9 +1257,13 @@ func _jouer(chemin: String, allure := 1.0) -> void:
 # ── La course et le classement ───────────────────────────────
 
 func _nettoyer() -> void:
-	for ancien in [menu, resultats, course]:
+	for ancien in [menu, resultats, course, scene_titre, titre_ecran]:
 		if ancien != null and is_instance_valid(ancien):
 			ancien.queue_free()
+	scene_titre = null
+	titre_ecran = null
+	defilants.clear()
+	bolides.clear()
 	menu = null
 	resultats = null
 	course = null
@@ -1121,7 +1368,7 @@ func _cle_du_record() -> String:
 func _montrer_resultats(classement: Array) -> void:
 	_jouer(R.MUSIQUE_ARRIVEE)
 	resultats = ColorRect.new()
-	resultats.color = Color(FOND, 0.8)
+	resultats.color = Color(TEXTE, 0.6)
 	resultats.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(resultats)
 	var centre := CenterContainer.new()
@@ -1321,10 +1568,7 @@ func _fin_de_la_coupe() -> void:
 		return dernier.find(a) < dernier.find(b))
 	var nos_noms: Array = grand_prix["humains"].map(func(i): return Pilotes.PILOTES[i]["nom"])
 
-	resultats = ColorRect.new()
-	resultats.color = FOND
-	resultats.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(resultats)
+	resultats = _fond()
 	var centre := CenterContainer.new()
 	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
 	resultats.add_child(centre)
@@ -1416,6 +1660,10 @@ func _fin_de_la_coupe() -> void:
 
 func _process(dt: float) -> void:
 	angle += dt * 0.7
+	if scene_titre != null and is_instance_valid(scene_titre):
+		_animer_le_titre(dt)
+	if rayures != null and is_instance_valid(rayures):
+		rayures.position = Vector2(-96.0, -96.0) + Vector2.ONE * fposmod(angle * 22.0, 96.0)
 	for plateau in tournants:
 		if is_instance_valid(plateau):
 			plateau.rotation.y = angle

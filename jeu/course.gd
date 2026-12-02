@@ -15,6 +15,7 @@ const Boss = preload("res://jeu/boss.gd")
 const Duel = preload("res://jeu/duel.gd")
 const H = preload("res://donnees/histoire.gd")
 const Meteo = preload("res://donnees/meteo.gd")
+const Polices = preload("res://jeu/polices.gd")
 
 const FLECHES := [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]
 const LETTRES := [KEY_W, KEY_S, KEY_A, KEY_D]  # Z Q S D sur un clavier français
@@ -56,7 +57,8 @@ var boss := {}          # Histoire : le boss à affronter en duel (voir donnees/
 var boss_kart: Node3D
 var duel: Node3D        # les attaques du boss et sa barre de vie (voir duel.gd)
 var meteo := ""         # le temps qu'il fait ("" = tiré au hasard, voir donnees/meteo.gd)
-var gras := FontVariation.new()  # la police des textes à l'écran, en plus épais
+var gras: Font = Polices.gras()   # la police des textes à l'écran
+var grand: Font = Polices.titre()  # celle des gros textes : la place, « Partez ! »
 
 
 # humains : les numéros des pilotes des joueurs. vehicules : le numéro du véhicule de chacun.
@@ -127,7 +129,6 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 	_preparer_l_epreuve()
 
 	# Un écran par joueur, l'un au-dessus de l'autre.
-	gras.variation_embolden = 0.8
 	var ecran := VBoxContainer.new()
 	ecran.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ecran.add_theme_constant_override("separation", 4)
@@ -214,7 +215,7 @@ func _panneau(parent: Control, a_droite: bool, en_bas: bool, taille: int) -> Lab
 	marge.add_child(cadre)
 	var texte := Label.new()
 	texte.add_theme_font_size_override("font_size", taille)
-	texte.add_theme_font_override("font", gras)
+	texte.add_theme_font_override("font", grand if taille >= 40 else gras)
 	cadre.add_child(texte)
 	return texte
 
@@ -230,7 +231,7 @@ func _texte(parent: Control, taille: int, horizontal: int, vertical: int) -> Lab
 	texte.vertical_alignment = vertical
 	texte.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texte.add_theme_font_size_override("font_size", taille)
-	texte.add_theme_font_override("font", gras)
+	texte.add_theme_font_override("font", grand if taille >= 40 else gras)
 	texte.add_theme_color_override("font_outline_color", Color("#1d2433"))
 	texte.add_theme_constant_override("outline_size", int(taille / 4.0))
 	parent.add_child(texte)
