@@ -16,6 +16,10 @@ const Skate = preload("res://jeu/skate.gd")
 const S = preload("res://donnees/skate.gd")
 const Coupes = preload("res://donnees/coupes.gd")
 const Coupe = preload("res://jeu/coupe.gd")
+const H = preload("res://donnees/histoire.gd")
+const Histoire = preload("res://jeu/histoire.gd")
+const Boss = preload("res://jeu/boss.gd")
+const Meteo = preload("res://donnees/meteo.gd")
 
 # Les couleurs du menu.
 const FOND := Color("#101629")
@@ -28,16 +32,18 @@ const DISCRET := Color("#9aa6c7")
 
 var GRAS := FontVariation.new()  # la police des titres, en plus épais
 
-var choix := {"joueurs": 1, "pilotes": [0, 1], "vehicules": [0, 0], "circuit": 0, "tours": 3, "avions": false, "onglet": 0, "epreuve": 0, "skate": false, "planches": [0, 0], "coupe": 0, "skins": [0, 0]}
+var choix := {"joueurs": 1, "pilotes": [0, 1], "vehicules": [0, 0], "circuit": 0, "tours": 3, "avions": false, "onglet": 0, "epreuve": 1, "skate": false, "planches": [0, 0], "coupe": 0, "skins": [0, 0], "chapitre": -1, "meteo": ""}
 var menu: Control
 var resultats: Control
 var course: Node
 var defi := {}             # le défi du jour, quand on est en train de le jouer
 var grand_prix := {}       # la coupe en cours : son numéro, la course, les adversaires, les points
+var aventure := {}         # l'histoire en cours : le numéro du chapitre, et si on en est au duel contre le boss
 var tournants: Array = []  # les plateaux du menu, qui tournent pour montrer les pilotes
 var angle := 0.0
 var au_magasin := false     # true = on regarde le magasin au lieu du menu
 var rayon_avions := false   # le rayon du magasin : les voitures ou les avions
+var rayon_pilotes := false  # ou bien le rayon des pilotes à acheter
 var en_demo := false
 
 # Pour les essais automatiques (voir le README, partie « Vérifier »).
@@ -50,6 +56,8 @@ var essai_raccourci := ""
 var essai_secret := false
 var essai_skate := ""
 var essai_coupe := ""   # "-" = sans capture, sinon le fichier de la capture du classement final
+var essai_duel := ""    # pareil, pour un duel contre un boss
+var essai_meteo := ""   # pour les essais : la météo de toutes les courses
 var musique := AudioStreamPlayer.new()
 
 
@@ -76,6 +84,9 @@ func _ready() -> void:
 			return
 		elif option.begins_with("--galerie="):
 			_galerie(option.trim_prefix("--galerie="))
+			return
+		elif option.begins_with("--galerie-boss="):
+			_galerie(option.trim_prefix("--galerie-boss="), true)
 			return
 		elif option.begins_with("--resultats="):
 			var essai := {"touches": 1, "retours": 0, "tirs": 3, "cagettes": 2, "glisses": 0}
@@ -104,6 +115,20 @@ func _ready() -> void:
 			essai_coupe = option.trim_prefix("--essai-coupe").trim_prefix("=")
 			essai_coupe = "-" if essai_coupe == "" else essai_coupe
 			choix["epreuve"] = Modes.EPREUVES.map(func(e): return e["cle"]).find("coupe")
+		elif option.begins_with("--histoire="):
+			# Le mode Histoire, au chapitre de ce numéro (0 = le premier).
+			choix["epreuve"] = Modes.EPREUVES.map(func(e): return e["cle"]).find("histoire")
+			choix["chapitre"] = int(option.trim_prefix("--histoire="))
+		elif option == "--duel":
+			aventure = {"chapitre": maxi(0, choix["chapitre"]), "duel": true}  # tout de suite le duel contre le boss
+		elif option.begins_with("--essai-duel"):
+			# L'ordinateur joue le duel à la place du joueur.
+			essai_duel = option.trim_prefix("--essai-duel").trim_prefix("=")
+			essai_duel = "-" if essai_duel == "" else essai_duel
+			choix["epreuve"] = Modes.EPREUVES.map(func(e): return e["cle"]).find("histoire")
+			aventure = {"chapitre": maxi(0, choix["chapitre"]), "duel": true}
+		elif option.begins_with("--meteo="):
+			essai_meteo = option.trim_prefix("--meteo=")
 		elif option.begins_with("--skin="):
 			choix["skins"] = [int(option.trim_prefix("--skin=")), int(option.trim_prefix("--skin=")) + 1]
 		elif option.begins_with("--coupe="):
@@ -114,6 +139,11 @@ func _ready() -> void:
 			essai_raccourci = option.trim_prefix("--essai-raccourci=")
 		elif option.begins_with("--epreuve="):
 			choix["epreuve"] = int(option.trim_prefix("--epreuve="))
+		elif option.begins_with("--pilote="):
+			choix["pilotes"] = [int(option.trim_prefix("--pilote=")), 0]  # pour les essais : n'importe quel pilote, même pas acheté
+		elif option == "--magasin-pilotes":
+			au_magasin = true
+			rayon_pilotes = true
 		elif option == "--magasin":
 			au_magasin = true
 			rayon_avions = choix["avions"]
@@ -127,7 +157,7 @@ func _ready() -> void:
 		_simuler()
 	elif capture != "":
 		_lancer(true)
-	elif essai_coupe != "":
+	elif essai_coupe != "" or essai_duel != "":
 		_lancer(false)
 	elif essai_skate != "":
 		# L'ordinateur fait une démonstration, et on écrit toutes ses figures.
@@ -148,14 +178,14 @@ func _ready() -> void:
 			return [Vector2(0.0, 1.0), [false, t >= 1.0 and t < 1.2, t > 3.0 and clic, t > 3.0 and clic]]
 	elif essai_derapage != "":
 		_lancer(false)
-		# Le joueur 1 accélère, dérape à droite de 2 s à 3 s en contre-braquant, puis relâche.
+		# Le joueur 1 accélère, dérape à droite de 2 s à 3 s en contre-braquant, relâche, puis lâche son boost à 4,5 s.
 		course.scenario = func(t: float) -> Array:
 			var volant := 0.0
 			if t >= 2.0 and t < 2.1:
 				volant = 1.0
 			elif t >= 2.1 and t < 3.0:
 				volant = -1.0
-			return [Vector2(volant, 1.0), [t >= 2.0 and t < 3.0, false, false, false]]
+			return [Vector2(volant, 1.0), [t >= 2.0 and t < 3.0, false, false, false, t >= 4.5]]
 	else:
 		_montrer_menu()
 
@@ -167,6 +197,7 @@ func _montrer_menu() -> void:
 	_jouer(R.MUSIQUE_MENU)
 	defi = {}
 	grand_prix = {}
+	aventure = {}
 	tournants.clear()
 	menu = ColorRect.new()
 	menu.color = FOND
@@ -217,7 +248,8 @@ func _montrer_menu() -> void:
 		_menu_du_skate(page)
 		return
 	var en_coupe: bool = epreuve["cle"] == "coupe"
-	if not en_coupe:
+	var en_histoire: bool = epreuve["cle"] == "histoire"
+	if not en_coupe and not en_histoire:
 		_reglette(entete, "Tours", R.CHOIX_DE_TOURS.map(func(t): return str(t)), R.CHOIX_DE_TOURS.find(choix["tours"]), func(i): choix["tours"] = R.CHOIX_DE_TOURS[i])
 
 	# Juste dessous : l'épreuve, et sa règle.
@@ -243,6 +275,8 @@ func _montrer_menu() -> void:
 	corps.add_child(droite)
 	if en_coupe:
 		_carte_de_la_coupe(droite)  # les défis n'ont rien à voir avec les coupes : on ne les montre pas
+	elif en_histoire:
+		_carte_de_l_histoire(droite)
 	else:
 		_carte_du_circuit(droite)
 		_carte_des_defis(droite)
@@ -255,14 +289,23 @@ func _montrer_menu() -> void:
 	aide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	aide.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var ferme := ""
 	if en_coupe and not Coupe.ouverte(Coupes.COUPES[choix["coupe"]]):
-		var fermee := _bouton("Coupe fermée", CARTE_CLAIRE, DISCRET, 26)
+		ferme = "Coupe fermée"
+	if en_histoire and not Histoire.ouvert(choix["chapitre"]):
+		ferme = "Chapitre fermé"
+	if ferme != "":
+		var fermee := _bouton(ferme, CARTE_CLAIRE, DISCRET, 26)
 		fermee.disabled = true
 		fermee.add_theme_color_override("font_disabled_color", DISCRET)
 		fermee.add_theme_stylebox_override("disabled", fermee.get_theme_stylebox("normal"))
 		pied.add_child(fermee)
 		return
-	var demarrer := _bouton("Démarrer la coupe" if en_coupe else "Démarrer la course", ACCENT, Color.WHITE, 26)
+	var depart := "Démarrer la coupe" if en_coupe else "Démarrer la course"
+	if en_histoire:
+		var boss: Dictionary = H.CHAPITRES[choix["chapitre"]]["boss"]
+		depart = ("Défier " + boss["nom"]) if Histoire.qualifie(choix["chapitre"]) else "Démarrer le chapitre"
+	var demarrer := _bouton(depart, ACCENT, Color.WHITE, 26)
 	demarrer.pressed.connect(func(): _lancer(false))
 	pied.add_child(demarrer)
 	demarrer.grab_focus()
@@ -323,11 +366,11 @@ func _aide() -> String:
 	if choix["avions"]:
 		var vol := "Traverse les anneaux dans l'ordre : le prochain est entouré de jaune. L'avion avance tout seul. Haut = piquer, Bas = monter.\n"
 		if choix["joueurs"] == 2:
-			return vol + "Joueur 1 : les flèches, J freiner, L tirer, M objet.   Joueur 2 : Z Q S D, Maj freiner, F tirer, E objet."
-		return vol + "Les flèches ou Z Q S D pour piloter. Maj freiner, F tirer un pépin, E utiliser l'objet."
+			return vol + "Joueur 1 : les flèches, J freiner, L tirer, M objet, I boost.   Joueur 2 : Z Q S D, Maj freiner, F tirer, E objet, B boost."
+		return vol + "Les flèches ou Z Q S D pour piloter. Maj freiner, F tirer un pépin, E utiliser l'objet, B lâcher le boost."
 	if choix["joueurs"] == 2:
-		return "Joueur 1 : les flèches. J déraper, K sauter, L tirer un pépin, M utiliser l'objet.\nJoueur 2 : Z Q S D. Maj déraper, Espace sauter, F tirer un pépin, E utiliser l'objet."
-	return "Conduire : les flèches ou Z Q S D. Maj déraper, Espace sauter, F tirer un pépin, E utiliser l'objet.\nAttention aux obstacles entourés de rouge !"
+		return "Joueur 1 : les flèches. J déraper, K sauter, L tirer un pépin, M utiliser l'objet, I lâcher le boost.\nJoueur 2 : Z Q S D. Maj déraper, Espace sauter, F tirer un pépin, E utiliser l'objet, B lâcher le boost."
+	return "Conduire : les flèches ou Z Q S D. Maj déraper, Espace sauter, F tirer un pépin, E utiliser l'objet.\nDéraper et sauter remplissent la jauge de boost : B pour la lâcher. Attention aux obstacles entourés de rouge !"
 
 
 # La carte d'un joueur : son pilote et son véhicule qui tournent, les flèches pour en changer,
@@ -385,7 +428,7 @@ func _pilote_voisin(numero: int, sens: int) -> int:
 	var nombre := Pilotes.PILOTES.size()
 	for pas in range(1, nombre + 1):
 		var voisin := (numero + sens * pas + nombre * pas) % nombre
-		if Coupe.debloque(Pilotes.PILOTES[voisin]):
+		if Coupe.debloque(Pilotes.PILOTES[voisin]) and Magasin.possede_pilote(Pilotes.PILOTES[voisin]):
 			return voisin
 	return numero
 
@@ -393,6 +436,13 @@ func _pilote_voisin(numero: int, sens: int) -> int:
 # Montre un pilote dans son véhicule, en 3D, sur un plateau qui tourne.
 # etroit : true quand la carte est plus haute que large (au magasin).
 func _apercu(parent: Control, pilote: Dictionary, vehicule: Dictionary, en_avion: bool, etroit := false) -> void:
+	_plateau(parent, Fruit.creer(pilote, vehicule, en_avion), Color(pilote["couleur"]), en_avion, etroit)
+
+
+# Le plateau qui tourne, avec ce qu'on pose dessus : un pilote dans son véhicule, ou un boss.
+# grand : true pour ce qui prend de la place (un avion, un boss), la caméra recule.
+# boss : true pour un boss, plus haut qu'un pilote.
+func _plateau(parent: Control, modele: Node3D, couleur: Color, grand: bool, etroit := false, boss := false) -> void:
 	var cadre := SubViewportContainer.new()
 	cadre.stretch = true
 	cadre.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -417,25 +467,28 @@ func _apercu(parent: Control, pilote: Dictionary, vehicule: Dictionary, en_avion
 	scene.add_child(plateau)
 	tournants.append(plateau)
 	var socle := CylinderMesh.new()
-	socle.top_radius = 5.4 if en_avion else 2.7
+	socle.top_radius = 5.4 if grand else (3.3 if boss else 2.7)
 	socle.bottom_radius = socle.top_radius + 0.2
 	socle.height = 0.2
 	var disque := MeshInstance3D.new()
 	disque.mesh = socle
 	var teinte := StandardMaterial3D.new()
-	teinte.albedo_color = Color(pilote["couleur"]).lerp(CARTE, 0.55)
+	teinte.albedo_color = couleur.lerp(CARTE, 0.55)
 	disque.material_override = teinte
-	disque.position.y = -0.5 if en_avion else -0.1
+	disque.position.y = -0.5 if grand else -0.1
 	plateau.add_child(disque)
-	plateau.add_child(Fruit.creer(pilote, vehicule, en_avion))
+	plateau.add_child(modele)
 	var camera := Camera3D.new()
 	camera.fov = 40.0
 	scene.add_child(camera)
-	camera.position = Vector3(0, 4.0, -11.5) if en_avion else Vector3(0, 2.7, -6.8)
+	camera.position = Vector3(0, 4.0, -11.5) if grand else Vector3(0, 2.7, -6.8)
 	camera.look_at(Vector3(0, 1.1, 0))
+	if boss:
+		camera.position = Vector3(0, 3.6, -9.4)
+		camera.look_at(Vector3(0, 1.75, 0))
 	if etroit:
 		camera.keep_aspect = Camera3D.KEEP_WIDTH
-		camera.fov = 46.0 if en_avion else 33.0
+		camera.fov = 46.0 if grand else 33.0
 
 
 # ── Le magasin ───────────────────────────────────────────────
@@ -449,12 +502,18 @@ func _montrer_le_magasin(page: Control) -> void:
 	titre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var graines: int = Magasin.graines()
 	_texte(entete, "%d graines" % graines, 20, JAUNE, true).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_reglette(entete, "Rayon", ["Voitures", "Avions"], 1 if rayon_avions else 0, func(i): rayon_avions = i == 1)
+	_reglette(entete, "Rayon", ["Voitures", "Avions", "Pilotes"], 2 if rayon_pilotes else (1 if rayon_avions else 0), func(i):
+		rayon_avions = i == 1
+		rayon_pilotes = i == 2)
 	var retour := _bouton("Retour au menu", ACCENT, Color.WHITE, 17)
 	retour.pressed.connect(func():
 		au_magasin = false
 		_montrer_menu())
 	entete.add_child(retour)
+
+	if rayon_pilotes:
+		_rayon_des_pilotes(page, graines)
+		return
 
 	# Les véhicules sont rangés sur deux étagères.
 	var rayon := GridContainer.new()
@@ -511,18 +570,100 @@ func _montrer_le_magasin(page: Control) -> void:
 	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
+# Le rayon des pilotes : ceux qui s'achètent (clé "prix" dans donnees/pilotes.gd). Ils sont très chers !
+func _rayon_des_pilotes(page: Control, graines: int) -> void:
+	var rayon := HBoxContainer.new()
+	rayon.add_theme_constant_override("separation", 14)
+	rayon.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(rayon)
+	for numero in Pilotes.PILOTES.size():
+		var pilote: Dictionary = Pilotes.PILOTES[numero]
+		if not pilote.has("prix"):
+			continue
+		var a_nous := Magasin.possede_pilote(pilote)
+		var carte := _carte(rayon, "Pilote légendaire")
+		carte.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var ligne := HBoxContainer.new()
+		ligne.add_theme_constant_override("separation", 24)
+		ligne.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		carte.add_child(ligne)
+		var image := VBoxContainer.new()
+		image.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		image.size_flags_stretch_ratio = 1.4
+		ligne.add_child(image)
+		_apercu(image, pilote, Vehicules.VEHICULES[choix["vehicules"][0]], false)
+		var fiche := VBoxContainer.new()
+		fiche.add_theme_constant_override("separation", 14)
+		fiche.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fiche.alignment = BoxContainer.ALIGNMENT_CENTER
+		ligne.add_child(fiche)
+		_texte(fiche, pilote["nom"], 44, Color(pilote["couleur"]).lightened(0.35), true)
+		var texte := _texte(fiche, pilote.get("texte", ""), 17, TEXTE)
+		texte.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var points := GridContainer.new()
+		points.columns = 2
+		points.add_theme_constant_override("h_separation", 14)
+		points.add_theme_constant_override("v_separation", 6)
+		fiche.add_child(points)
+		for qualite in [["Vitesse", "vitesse"], ["Accélération", "acceleration"], ["Maniabilité", "maniabilite"]]:
+			_texte(points, qualite[0], 15, DISCRET)
+			_pastilles(points, pilote[qualite[1]], 6, JAUNE)
+		var prix := int(pilote["prix"])
+		if a_nous:
+			_texte(fiche, "Il est à toi ! Choisis-le dans le menu.", 20, JAUNE, true)
+			continue
+		_texte(fiche, "%d graines" % prix, 30, JAUNE, true)
+		if graines >= prix:
+			var acheter := _bouton("Acheter", ACCENT, Color.WHITE, 24)
+			acheter.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			acheter.pressed.connect(func():
+				if Magasin.acheter_pilote(pilote):
+					choix["pilotes"][0] = numero
+				_montrer_menu())
+			fiche.add_child(acheter)
+		else:
+			# Une barre pour voir où on en est : c'est long, mais on y arrive !
+			var barre := ProgressBar.new()
+			barre.max_value = prix
+			barre.value = graines
+			barre.show_percentage = false
+			barre.custom_minimum_size = Vector2(0, 18)
+			var vide := StyleBoxFlat.new()
+			vide.bg_color = CARTE_CLAIRE
+			vide.set_corner_radius_all(9)
+			var plein := StyleBoxFlat.new()
+			plein.bg_color = JAUNE
+			plein.set_corner_radius_all(9)
+			barre.add_theme_stylebox_override("background", vide)
+			barre.add_theme_stylebox_override("fill", plein)
+			fiche.add_child(barre)
+			_texte(fiche, "Il te manque %d graines. Les boss de l'histoire, les coupes et les défis en donnent beaucoup !" % (prix - graines), 15, DISCRET).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var aide := _texte(page, "On gagne des graines en finissant une course, en battant les boss de l'histoire, en gagnant des coupes et en réussissant les défis.", 15, DISCRET)
+	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
 # La carte du circuit : son plan vu d'en haut, aux couleurs de son décor.
 func _carte_du_circuit(parent: Control) -> void:
 	var carte := _carte(parent, "Circuit")
 	carte.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var circuit: Dictionary = Circuits.CIRCUITS[choix["circuit"]]
-	var longueur := _plan(carte, circuit, Vector2(330, 120) if choix["joueurs"] == 1 else Vector2(300, 56))
+	var longueur := _plan(carte, circuit, Vector2(330, 84) if choix["joueurs"] == 1 else Vector2(300, 64))
 	var nombre := Circuits.CIRCUITS.size()
 	_selecteur(carte, circuit["nom"], TEXTE, 22,
 		func(): choix["circuit"] = (choix["circuit"] + nombre - 1) % nombre,
 		func(): choix["circuit"] = (choix["circuit"] + 1) % nombre)
-	var info := _texte(carte, "%d m par tour  ·  décor : %s  ·  %d / %d" % [longueur, circuit.get("decor", "campagne"), choix["circuit"] + 1, nombre], 14, DISCRET)
-	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# La météo : au hasard, ou celle qu'on veut parmi celles du circuit. Elle prend la place
+	# de la ligne d'informations (quand le circuit n'a qu'un seul temps possible, on garde les informations).
+	var meteos: Array = [""] + _meteos_du_circuit()
+	if meteos.size() > 2:
+		var rang: int = maxi(0, meteos.find(choix["meteo"]))
+		var nom: String = "au hasard" if rang == 0 else str(Meteo.METEOS[meteos[rang]]["nom"]).to_lower()
+		_selecteur(carte, "Météo : " + nom, JAUNE if rang > 0 else DISCRET, 15,
+			func(): choix["meteo"] = meteos[(rang + meteos.size() - 1) % meteos.size()],
+			func(): choix["meteo"] = meteos[(rang + 1) % meteos.size()], 34)
+	else:
+		var info := _texte(carte, "%d m par tour  ·  décor : %s  ·  %d / %d" % [longueur, circuit.get("decor", "campagne"), choix["circuit"] + 1, nombre], 14, DISCRET)
+		info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
 # La carte de la coupe : ses circuits, le trophée déjà gagné dans ce mode, et le cadeau.
@@ -581,6 +722,55 @@ func _carte_de_la_coupe(parent: Control) -> void:
 		_texte(carte, texte, 15, TEXTE).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var points := _texte(carte, "%d tours par course. Points à chaque course : %s." % [Coupes.TOURS, ", ".join(Coupes.POINTS.map(func(p): return str(p)))], 13, DISCRET)
 	points.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+# La carte de l'histoire : le chapitre, son circuit, et le boss qui le garde.
+func _carte_de_l_histoire(parent: Control) -> void:
+	var carte := _carte(parent, "Histoire")
+	carte.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var nombre := H.CHAPITRES.size()
+	var battus := Histoire.battus()
+	if choix["chapitre"] < 0 or choix["chapitre"] >= nombre:
+		choix["chapitre"] = mini(battus, nombre - 1)  # là où on en est
+	var numero: int = choix["chapitre"]
+	var boss: Dictionary = H.CHAPITRES[numero]["boss"]
+	var circuit: Dictionary = Circuits.CIRCUITS[H.CHAPITRES[numero]["circuit"]]
+	var ouvert := Histoire.ouvert(numero)
+	_selecteur(carte, "Chapitre %d  ·  %s" % [numero + 1, circuit["nom"]], TEXTE, 19,
+		func(): choix["chapitre"] = (numero + nombre - 1) % nombre,
+		func(): choix["chapitre"] = (numero + 1) % nombre)
+	# Une pastille par boss : jaune s'il est battu.
+	var avancee := HBoxContainer.new()
+	avancee.alignment = BoxContainer.ALIGNMENT_CENTER
+	carte.add_child(avancee)
+	_pastilles(avancee, battus, nombre, JAUNE, 12)
+	if not ouvert:
+		var ferme := _texte(carte, "Chapitre fermé.\nBats d'abord %s !" % H.CHAPITRES[battus]["boss"]["nom"], 17, TEXTE)
+		ferme.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ferme.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		ferme.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		return
+
+	# Le boss, sur son plateau.
+	var couleur := Color(boss["couleur"][0])
+	var modele := Node3D.new()
+	Boss.creer(modele, boss["allure"], couleur, Color(boss["couleur"][1]))
+	_plateau(carte, modele, couleur, false, false, true)
+	var nom := _texte(carte, boss["nom"], 24, couleur.lightened(0.4), true)
+	nom.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var paroles := _texte(carte, "« %s »" % boss["defi"], 14, TEXTE)
+	paroles.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	paroles.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var etat := "D'abord la course : finis dans les %d premiers (%d tours). Ensuite, le duel !" % [H.PODIUM, H.TOURS]
+	if numero < battus:
+		etat = "Boss battu ! Tu peux le défier encore."
+	elif Histoire.qualifie(numero):
+		etat = "Course réussie : le boss t'attend pour le duel. Vide sa barre de vie avec tes pépins, ou arrive avant lui !"
+	elif battus == 0:
+		etat = H.DEBUT + "\n" + etat
+	var consigne := _texte(carte, etat, 13, JAUNE if numero < battus else DISCRET)
+	consigne.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	consigne.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
 # Dessine le plan d'un circuit et répond la longueur d'un tour, en mètres.
@@ -736,6 +926,7 @@ func _reglette(parent: Control, titre: String, noms: Array, actif: int, au_clic:
 	_texte(ligne, titre, 15, DISCRET).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	for i in noms.size():
 		var bouton := _bouton(noms[i], JAUNE if i == actif else CARTE_CLAIRE, FOND if i == actif else TEXTE, 17)
+		bouton.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		bouton.pressed.connect(func():
 			au_clic.call(i)
 			_montrer_menu())
@@ -743,7 +934,8 @@ func _reglette(parent: Control, titre: String, noms: Array, actif: int, au_clic:
 
 
 # Une flèche, un nom, une flèche : pour passer au précédent ou au suivant.
-func _selecteur(parent: Control, nom: String, couleur: Color, taille: int, precedent: Callable, suivant: Callable) -> void:
+# cote : la largeur des flèches (plus petites pour un réglage moins important).
+func _selecteur(parent: Control, nom: String, couleur: Color, taille: int, precedent: Callable, suivant: Callable, cote := 44) -> void:
 	var ligne := HBoxContainer.new()
 	ligne.add_theme_constant_override("separation", 10)
 	parent.add_child(ligne)
@@ -752,8 +944,8 @@ func _selecteur(parent: Control, nom: String, couleur: Color, taille: int, prece
 			var texte := _texte(ligne, nom, taille, couleur, true)
 			texte.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			texte.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var fleche := _bouton("<" if sens == 0 else ">", CARTE_CLAIRE, TEXTE, 20)
-		fleche.custom_minimum_size.x = 44
+		var fleche := _bouton("<" if sens == 0 else ">", CARTE_CLAIRE, TEXTE, 20 if cote >= 44 else 14)
+		fleche.custom_minimum_size.x = cote
 		fleche.pressed.connect(func():
 			(precedent if sens == 0 else suivant).call()
 			_montrer_menu())
@@ -803,10 +995,12 @@ func _bouton(texte: String, fond: Color, encre: Color, taille: int) -> Button:
 
 
 # Joue une musique en boucle (ou coupe le son si le fichier n'existe pas).
-func _jouer(chemin: String) -> void:
+# allure : 1 = normale, un peu plus = plus vite et plus aigu (pour les duels contre les boss).
+func _jouer(chemin: String, allure := 1.0) -> void:
 	if R.VOLUME_MUSIQUE <= 0.0 or not ResourceLoader.exists(chemin):
 		musique.stop()
 		return
+	musique.pitch_scale = allure
 	var morceau: AudioStream = load(chemin)
 	if musique.stream == morceau and musique.playing:
 		return
@@ -847,7 +1041,8 @@ func _lancer(demo: bool) -> void:
 		_jouer(S.MUSIQUE)
 		return
 	course = Course.new()
-	course.demo = demo or essai_coupe != ""
+	course.demo = demo or essai_coupe != "" or essai_duel != ""
+	course.meteo = _meteo_choisie()
 	course.tenues = _tenues(joueurs)
 	add_child(course)
 	course.finie.connect(_montrer_resultats)
@@ -857,6 +1052,19 @@ func _lancer(demo: bool) -> void:
 	var vehicules: Array = choix["vehicules"].map(func(v): return v if Magasin.possede(v, en_avion) else 0)
 	if defi.is_empty():
 		var sorte: String = Modes.EPREUVES[choix["epreuve"]]["cle"]
+		if sorte == "histoire" or not aventure.is_empty():
+			# L'histoire : la course du chapitre, puis le duel contre son boss.
+			if aventure.is_empty():
+				aventure = {"chapitre": choix["chapitre"], "duel": Histoire.qualifie(choix["chapitre"])}
+			var chapitre: Dictionary = H.CHAPITRES[aventure["chapitre"]]
+			circuit = Circuits.CIRCUITS[chapitre["circuit"]]
+			if aventure["duel"]:
+				course.boss = chapitre["boss"]
+				course.demarrer(circuit, humains, vehicules, H.TOURS_DU_DUEL, false, "", "duel")
+			else:
+				course.demarrer(circuit, humains, vehicules, H.TOURS, false, "", "course")
+			_jouer(circuit.get("musique", ""), 1.12 if aventure["duel"] else 1.0)
+			return
 		if sorte == "coupe":
 			# La coupe : les mêmes adversaires, avec les mêmes véhicules, à chaque course.
 			if grand_prix.is_empty():
@@ -879,6 +1087,25 @@ func _lancer(demo: bool) -> void:
 	else:
 		course.demarrer(circuit, humains, vehicules, defi["tours"], en_avion, defi["regle"]["effet"])
 	_jouer(circuit.get("musique", ""))
+
+
+# La météo choisie dans le menu. Elle ne compte que pour les courses libres : dans un défi,
+# une coupe ou l'histoire, le temps est toujours tiré au hasard ("").
+func _meteo_choisie() -> String:
+	if essai_meteo != "":
+		return essai_meteo
+	var libre: bool = defi.is_empty() and aventure.is_empty() and not Modes.EPREUVES[choix["epreuve"]]["cle"] in ["coupe", "histoire"]
+	return choix["meteo"] if libre and _meteos_du_circuit().has(choix["meteo"]) else ""
+
+
+# Les temps possibles sur le circuit choisi, sans les répétitions.
+func _meteos_du_circuit() -> Array:
+	var circuit: Dictionary = Circuits.CIRCUITS[choix["circuit"]]
+	var possibles: Array = []
+	for m in circuit.get("meteos", Decor.ambiance(circuit.get("decor", "campagne"))["meteos"]):
+		if not possibles.has(m):
+			possibles.append(m)
+	return possibles
 
 
 # Les skins des joueurs, si on les a gagnées.
@@ -908,6 +1135,8 @@ func _montrer_resultats(classement: Array) -> void:
 	elif not grand_prix.is_empty():
 		var coupe: Dictionary = Coupes.COUPES[grand_prix["coupe"]]
 		titre = "%s  ·  course %d / %d" % [coupe["nom"], grand_prix["manche"] + 1, coupe["circuits"].size()]
+	elif not aventure.is_empty():
+		titre = "Chapitre %d  ·  %s" % [aventure["chapitre"] + 1, "le duel" if aventure["duel"] else "la course"]
 	var carte := _carte(centre, titre)
 	carte.custom_minimum_size.x = 440
 	_texte(carte, "Classement", 34, TEXTE, true)
@@ -941,7 +1170,23 @@ func _montrer_resultats(classement: Array) -> void:
 	# Les graines : selon la place, et plus pour une course plus longue.
 	var graines := 0
 	var sorte: String = course.epreuve if course != null else "course"
-	if place > 0 and not en_demo and sorte == "skate":
+	var boss: Dictionary = H.CHAPITRES[aventure["chapitre"]]["boss"] if not aventure.is_empty() else {}
+	var duel_gagne: bool = sorte == "duel" and place == 1
+	if sorte == "duel":
+		# Le duel : gagné ou perdu. Un boss battu donne des graines, et ouvre le chapitre suivant.
+		var dernier: bool = aventure["chapitre"] == H.CHAPITRES.size() - 1
+		var verdict := _texte(carte, ("Tu as battu %s !" % boss["nom"]) if duel_gagne else ("%s a gagné... Tu peux réessayer tout de suite !" % boss["nom"]), 22, JAUNE if duel_gagne else TEXTE, true)
+		verdict.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if duel_gagne and not en_demo:
+			var premiere: bool = essai_duel == "" and Histoire.noter_le_boss(aventure["chapitre"])
+			graines = H.GRAINES_BOSS if premiere else H.GRAINES_REVANCHE
+			if premiere and dernier:
+				graines += H.GRAINES_FIN
+			if dernier:
+				_texte(carte, H.FIN, 16, TEXTE).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			elif premiere:
+				_texte(carte, "Le chapitre %d est ouvert." % (aventure["chapitre"] + 2), 16, TEXTE)
+	elif place > 0 and not en_demo and sorte == "skate":
 		# Le skate : des graines selon le score, et un record à battre (le meilleur des joueurs).
 		var points := int(joueur.get("score", 0))
 		graines = mini(S.GRAINES_MAXIMUM, points / S.POINTS_PAR_GRAINE)
@@ -966,6 +1211,8 @@ func _montrer_resultats(classement: Array) -> void:
 		graines = int(joueur.get("score", 0)) + R.GRAINES_PAR_PLACE[mini(place, R.GRAINES_PAR_PLACE.size()) - 1]
 	elif place > 0 and not en_demo and (joueur["temps"] >= 0.0 or sorte != "course"):
 		var tours: int = defi["tours"] if not defi.is_empty() else (Coupes.TOURS if not grand_prix.is_empty() else choix["tours"])
+		if not aventure.is_empty():
+			tours = H.TOURS
 		if sorte != "course":
 			tours = 3
 		graines = int(R.GRAINES_PAR_PLACE[mini(place, R.GRAINES_PAR_PLACE.size()) - 1] * tours / 3.0)
@@ -995,7 +1242,15 @@ func _montrer_resultats(classement: Array) -> void:
 		_pastilles(ligne, etoiles, 3, JAUNE, 22)
 		_texte(ligne, Defis.ETOILES[etoiles - 1] + " : %d étoile%s !" % [etoiles, "s" if etoiles > 1 else ""], 17, JAUNE, true)
 
-	if graines > 0:
+	# L'histoire, après la course du chapitre : sur le podium, le boss vient nous défier.
+	var qualifie: bool = not aventure.is_empty() and not aventure["duel"] and place > 0 and place <= H.PODIUM
+	if not aventure.is_empty() and not aventure["duel"]:
+		if qualifie and not en_demo:
+			Histoire.noter_la_course(aventure["chapitre"])
+		var suite := _texte(carte, ("Bravo ! %s arrive pour te défier en duel." % boss["nom"]) if qualifie else ("Finis dans les %d premiers pour défier %s." % [H.PODIUM, boss["nom"]]), 17, JAUNE if qualifie else DISCRET, true)
+		suite.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	if graines > 0 and essai_duel == "":
 		Magasin.gagner(graines)
 		_texte(carte, "+ %d graines  (tu en as %d)" % [graines, Magasin.graines()], 18, JAUNE, true)
 
@@ -1015,6 +1270,23 @@ func _montrer_resultats(classement: Array) -> void:
 			else:
 				grand_prix["manche"] += 1
 				_lancer(false))
+	if not aventure.is_empty():
+		var suivant: int = aventure["chapitre"] + 1
+		if duel_gagne and suivant < H.CHAPITRES.size():
+			rejouer = _bouton("Chapitre suivant", ACCENT, Color.WHITE, 22)
+			rejouer.pressed.connect(func():
+				aventure = {}
+				choix["chapitre"] = suivant
+				_lancer(false))
+		elif duel_gagne:
+			rejouer = _bouton("Rejouer le duel", ACCENT, Color.WHITE, 22)
+			rejouer.pressed.connect(func(): _lancer(false))
+		else:
+			# Perdu contre le boss : on réessaie le duel. Après la course : le duel, ou la course encore.
+			rejouer = _bouton("Réessayer" if aventure["duel"] else (("Défier " + boss["nom"]) if qualifie else "Rejouer la course"), ACCENT, Color.WHITE, 22)
+			rejouer.pressed.connect(func():
+				aventure["duel"] = aventure["duel"] or qualifie
+				_lancer(false))
 	boutons.add_child(rejouer)
 	var retour := _bouton("Abandonner" if not grand_prix.is_empty() else "Menu", CARTE_CLAIRE, TEXTE, 22)
 	retour.pressed.connect(_montrer_menu)
@@ -1024,6 +1296,14 @@ func _montrer_resultats(classement: Array) -> void:
 		print("%s : %s" % [titre, ", ".join(classement.map(func(r): return "%s %s" % [r["nom"], ("%.1f s" % r["temps"]) if r["temps"] >= 0.0 else "—"]))])
 		await get_tree().create_timer(0.5).timeout
 		rejouer.pressed.emit()
+	if essai_duel != "":
+		for r in classement:
+			if r.get("boss", false):
+				print("DUEL %s : %s en %.1f s, vie du boss %d / %d" % [r["nom"], "GAGNÉ" if duel_gagne else "PERDU", course.temps, r["vie"], boss["vie"]])
+		await get_tree().create_timer(1.0).timeout
+		if essai_duel != "-":
+			get_viewport().get_texture().get_image().save_png(essai_duel.replace(".png", "-fin.png"))
+		get_tree().quit()
 
 
 # Le classement final de la coupe : on additionne les points, et le podium gagne un trophée.
@@ -1139,9 +1419,17 @@ func _process(dt: float) -> void:
 	for plateau in tournants:
 		if is_instance_valid(plateau):
 			plateau.rotation.y = angle
-	if capture != "" and essai_derapage == "" and essai_bonus == "" and essai_raccourci == "" and essai_skate == "" and course != null and course.temps > 4.0:
+	if capture != "" and essai_derapage == "" and essai_bonus == "" and essai_raccourci == "" and essai_skate == "" and essai_duel == "" and course != null and course.temps > 4.0:
 		get_viewport().get_texture().get_image().save_png(capture)
 		get_tree().quit()
+	if essai_duel != "" and course != null and course.duel != null:
+		var kart = course.vues[0]["kart"]
+		if course.temps >= essai_trace:
+			essai_trace += 3.0
+			print("t=%.0f vie=%d avance du boss=%.0f m pépins=%d jauge=%.2f touches=%d retours=%d/%d" % [course.temps, course.boss_kart.vie, course.boss_kart.distance - kart.distance, kart.pepins, kart.reserve, kart.touches, kart.retours, course.boss_kart.retours])
+		if course.temps > 9.0 and capture == "" and essai_duel != "-":
+			capture = "fait"
+			get_viewport().get_texture().get_image().save_png(essai_duel)
 	if essai_raccourci != "" and course != null and not course.piste.raccourcis.is_empty():
 		var kart = course.vues[0]["kart"]
 		var raccourci: Dictionary = course.piste.raccourcis[-1 if essai_secret else 0]
@@ -1186,29 +1474,39 @@ func _process(dt: float) -> void:
 		var kart = course.vues[0]["kart"]
 		if course.temps >= essai_trace:
 			essai_trace += 0.25
-			print("t=%.2f dérapage=%.0f charge=%.2f turbo=%.2f vitesse=%.1f" % [course.temps, kart.derapage, kart.charge, kart.turbo, kart.vitesse])
+			print("t=%.2f dérapage=%.0f charge=%.2f turbo=%.2f vitesse=%.1f jauge=%.2f boost=%s" % [course.temps, kart.derapage, kart.charge, kart.turbo, kart.vitesse, kart.reserve, kart.booste])
 		if course.temps > 2.8 and capture == "":
 			capture = "fait"
 			get_viewport().get_texture().get_image().save_png(essai_derapage)
-		if course.temps > 4.0:
+		if course.temps > 4.8 and capture == "fait":
+			capture = "boost"
+			get_viewport().get_texture().get_image().save_png(essai_derapage.replace(".png", "-boost.png"))
+		if course.temps > 6.0:
 			get_tree().quit()
 
 
 # Photographie tous les pilotes côte à côte, vus de face, avec une cagette et une flaque.
-func _galerie(fichier: String) -> void:
+# des_boss : true = on photographie les boss de l'histoire à la place des pilotes.
+func _galerie(fichier: String, des_boss := false) -> void:
 	var piste: Node3D = preload("res://jeu/piste.gd").new()
 	add_child(piste)
 	piste.construire(Circuits.CIRCUITS[0])
 	var depart: Transform3D = piste.repere(20.0)
-	for i in Pilotes.PILOTES.size():
+	for i in H.CHAPITRES.size() if des_boss else 0:
+		var boss: Dictionary = H.CHAPITRES[i]["boss"]
+		var modele := Node3D.new()
+		Boss.creer(modele, boss["allure"], Color(boss["couleur"][0]), Color(boss["couleur"][1]))
+		modele.transform = depart.translated_local(Vector3((i % 5 - 2 + (i / 5) * 0.5) * 4.6, 0, -(i / 5) * 7.0)).rotated_local(Vector3.UP, PI + (i % 5 - 2) * 0.22)
+		add_child(modele)
+	for i in 0 if des_boss else Pilotes.PILOTES.size():
 		var fruit: Node3D = preload("res://jeu/fruit.gd").creer(Pilotes.PILOTES[i], Vehicules.VEHICULES[i % Vehicules.VEHICULES.size()], choix["avions"])
 		fruit.transform = depart.translated_local(Vector3((i % 4 - 1.5) * 3.3, 0, -(i / 4) * 5.0)).rotated_local(Vector3.UP, PI + (i % 4 - 1.5) * 0.3)
 		add_child(fruit)
 	var camera := Camera3D.new()
 	camera.fov = 50.0
 	add_child(camera)
-	camera.global_position = depart * Vector3(0, 5.0, 9.5)
-	camera.look_at(depart * Vector3(0, 0.8, -2.0))
+	camera.global_position = depart * (Vector3(0, 7.5, 13.5) if des_boss else Vector3(0, 5.0, 9.5))
+	camera.look_at(depart * Vector3(0, 1.2 if des_boss else 0.8, -2.0))
 	await get_tree().create_timer(1.0).timeout
 	get_viewport().get_texture().get_image().save_png(fichier)
 	get_tree().quit()
@@ -1221,9 +1519,10 @@ func _simuler() -> void:
 		get_tree().quit()
 		return
 	course = Course.new()
+	course.meteo = essai_meteo
 	add_child(course)
 	var sorte: String = Modes.EPREUVES[choix["epreuve"]]["cle"]
-	course.demarrer(Circuits.CIRCUITS[essai_circuit], [], [], 0, choix["avions"], "", "course" if sorte == "coupe" else sorte)
+	course.demarrer(Circuits.CIRCUITS[essai_circuit], [], [], 0, choix["avions"], "", "course" if sorte in ["coupe", "histoire"] else sorte)
 	print("%s : %.0f m par tour, %d tours" % [Circuits.CIRCUITS[essai_circuit]["nom"], course.piste.longueur, course.piste.tours])
 	course.finie.connect(func(classement: Array):
 		for r in classement:

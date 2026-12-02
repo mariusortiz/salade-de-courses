@@ -11,16 +11,21 @@ const Avion = preload("res://jeu/avion.gd")
 const R = preload("res://donnees/reglages.gd")
 const Coupes = preload("res://donnees/coupes.gd")
 const Coupe = preload("res://jeu/coupe.gd")
+const Boss = preload("res://jeu/boss.gd")
+const Duel = preload("res://jeu/duel.gd")
+const H = preload("res://donnees/histoire.gd")
+const Meteo = preload("res://donnees/meteo.gd")
 
 const FLECHES := [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]
 const LETTRES := [KEY_W, KEY_S, KEY_A, KEY_D]  # Z Q S D sur un clavier français
 
-# Les boutons, dans l'ordre : déraper, sauter, tirer un pépin, utiliser l'objet.
+# Les boutons, dans l'ordre : déraper, sauter, tirer un pépin, utiliser l'objet, lâcher le boost.
 # Les touches sont repérées par leur place sur le clavier : KEY_SEMICOLON est la touche M
 # d'un clavier français.
-const TOUCHES_SEUL := [[KEY_SHIFT], [KEY_SPACE], [KEY_F, KEY_ENTER], [KEY_E]]
-const TOUCHES_JOUEUR_1 := [[KEY_J, KEY_ENTER], [KEY_K], [KEY_L], [KEY_SEMICOLON]]
-const TOUCHES_JOUEUR_2 := [[KEY_SHIFT], [KEY_SPACE], [KEY_F], [KEY_E]]
+const TOUCHES_SEUL := [[KEY_SHIFT], [KEY_SPACE], [KEY_F, KEY_ENTER], [KEY_E], [KEY_B]]
+const TOUCHES_JOUEUR_1 := [[KEY_J, KEY_ENTER], [KEY_K], [KEY_L], [KEY_SEMICOLON], [KEY_I]]
+const TOUCHES_JOUEUR_2 := [[KEY_SHIFT], [KEY_SPACE], [KEY_F], [KEY_E], [KEY_B]]
+# Sur la manette, le boost est sur la gâchette gauche (voir _boutons).
 const MANETTE := [JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_X, JOY_BUTTON_Y]
 const NOMS_OBJETS := {"": "rien", "turbo": "turbo", "bouclier": "bouclier", "jus": "jus"}
 
@@ -47,17 +52,23 @@ var fantome_visible: Node3D
 var record := -1.0
 var tenues: Array = []  # la skin de chaque joueur (numéro dans Coupes.SKINS)
 var ordis: Array = []   # Coupe : les adversaires imposés, [numéro du pilote, numéro du véhicule]
+var boss := {}          # Histoire : le boss à affronter en duel (voir donnees/histoire.gd)
+var boss_kart: Node3D
+var duel: Node3D        # les attaques du boss et sa barre de vie (voir duel.gd)
+var meteo := ""         # le temps qu'il fait ("" = tiré au hasard, voir donnees/meteo.gd)
+var gras := FontVariation.new()  # la police des textes à l'écran, en plus épais
 
 
 # humains : les numéros des pilotes des joueurs. vehicules : le numéro du véhicule de chacun.
 # tours : 0 = le nombre de tours écrit dans le circuit.
 # en_avion : true = le mode Avions. regle : l'effet du défi du jour ("" = aucun).
-# sorte : l'épreuve ("course", "elimination", "chrono", "chasse" ou "patate").
+# sorte : l'épreuve ("course", "elimination", "chrono", "chasse", "patate", ou "duel" contre un boss).
 func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours := 0, en_avion := false, regle := "", sorte := "course") -> void:
 	aerien = en_avion
 	epreuve = sorte
 	piste = Piste.new()
 	piste.regle = regle
+	piste.meteo = meteo
 	add_child(piste)
 	piste.construire(circuit, aerien)
 	if tours > 0:
@@ -65,7 +76,8 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 
 	# La grille de départ : deux par deux derrière la ligne, les joueurs au fond.
 	# Les ordinateurs sont tirés au hasard parmi les autres pilotes, avec un véhicule au hasard.
-	var autres: Array = range(Pilotes.PILOTES.size()).filter(func(i): return not humains.has(i))
+	# (Un pilote qui s'achète au magasin reste rare : les ordinateurs ne le prennent pas.)
+	var autres: Array = range(Pilotes.PILOTES.size()).filter(func(i): return not humains.has(i) and not Pilotes.PILOTES[i].has("prix"))
 	autres.shuffle()
 	var grille: Array = []
 	if epreuve == "chrono" and not humains.is_empty():
@@ -74,12 +86,20 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 		grille.append([i, false, Vehicules.VEHICULES.pick_random()])
 	if not ordis.is_empty():
 		grille = ordis.map(func(o): return [o[0], false, Vehicules.VEHICULES[o[1]]])
+	if epreuve == "duel":
+		grille = [[-1, false, {}]]  # un duel : le boss, et le joueur
 	for j in humains.size():
 		grille.append([humains[j], true, Vehicules.VEHICULES[vehicules[j] if j < vehicules.size() else 0]])
 	var joueur := 0
 	for n in grille.size():
 		var kart: Node3D = Avion.new() if aerien else Kart.new()
-		var pilote: Dictionary = Pilotes.PILOTES[grille[n][0]]
+		var pilote: Dictionary = Pilotes.PILOTES[maxi(0, grille[n][0])]
+		if grille[n][0] < 0:
+			# Le boss : sa fiche sert de pilote, avec sa couleur et celle de son char.
+			kart = Boss.new()
+			boss_kart = kart
+			pilote = boss.merged({"couleurs": boss["couleur"], "couleur": boss["couleur"][0], "kart": boss["couleur"][1],
+				"vitesse": 3, "acceleration": 3, "maniabilite": 3}, true)
 		if grille[n][1]:
 			# Les cadeaux des coupes : la skin, le sac de pépins, les pépins dorés.
 			pilote = Coupe.habiller(pilote, tenues[joueur] if joueur < tenues.size() else 0)
@@ -107,6 +127,7 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 	_preparer_l_epreuve()
 
 	# Un écran par joueur, l'un au-dessus de l'autre.
+	gras.variation_embolden = 0.8
 	var ecran := VBoxContainer.new()
 	ecran.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ecran.add_theme_constant_override("separation", 4)
@@ -130,15 +151,22 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 		camera.current = true
 		vues.append({
 			"kart": kart,
+			"cellule": cellule,
 			"camera": camera,
 			"cap": kart.cap,
-			"tour": _texte(cellule, 30, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP),
-			"place": _texte(cellule, 54, HORIZONTAL_ALIGNMENT_RIGHT, VERTICAL_ALIGNMENT_TOP),
+			"tour": _panneau(cellule, false, false, 24),
+			"place": _panneau(cellule, true, false, 44),
 			"message": _texte(cellule, 120, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER),
-			"bonus": _texte(cellule, 30, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_BOTTOM),
+			"bonus": _panneau(cellule, false, true, 22),
 			"annonce": _texte(cellule, 54, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_TOP),
 		})
 		vues[-1]["annonce"].offset_top = 80
+		vues[-1]["jauge"] = _jauge(cellule)
+		# La météo : ce qui tombe du ciel suit la caméra, et on prévient le joueur si ça glisse.
+		_faire_tomber(camera, piste.temps_du_jour.get("tombe", ""))
+		if piste.temps_du_jour.get("texte", "") != "":
+			kart.annonce = piste.temps_du_jour["texte"]
+			kart.annonce_temps = 3.4
 		if aerien:
 			# Le repère du prochain anneau : chaque joueur a le sien, que l'autre caméra ne montre pas.
 			var numero := vues.size() - 1
@@ -157,7 +185,38 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 			add_child(cible)
 			vues[-1]["cible"] = cible
 			camera.cull_mask &= ~(1 << (11 - numero))
+	if epreuve == "duel" and not joueurs.is_empty():
+		duel = Duel.new()
+		add_child(duel)
+		duel.preparer(self, boss_kart, joueurs[0], vues[0]["cellule"], vues[0]["camera"])
 	_cameras(1.0)
+
+
+# Un texte dans un petit panneau sombre, rangé dans un coin de l'écran du joueur.
+func _panneau(parent: Control, a_droite: bool, en_bas: bool, taille: int) -> Label:
+	var marge := MarginContainer.new()
+	marge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	marge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for cote in ["left", "right", "top", "bottom"]:
+		marge.add_theme_constant_override("margin_" + cote, 14)
+	parent.add_child(marge)
+	var cadre := PanelContainer.new()
+	cadre.size_flags_horizontal = Control.SIZE_SHRINK_END if a_droite else Control.SIZE_SHRINK_BEGIN
+	cadre.size_flags_vertical = Control.SIZE_SHRINK_END if en_bas else Control.SIZE_SHRINK_BEGIN
+	cadre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fond := StyleBoxFlat.new()
+	fond.bg_color = Color("#1d2433", 0.72)
+	fond.set_corner_radius_all(16)
+	fond.set_content_margin_all(6)
+	fond.content_margin_left = 16
+	fond.content_margin_right = 16
+	cadre.add_theme_stylebox_override("panel", fond)
+	marge.add_child(cadre)
+	var texte := Label.new()
+	texte.add_theme_font_size_override("font_size", taille)
+	texte.add_theme_font_override("font", gras)
+	cadre.add_child(texte)
+	return texte
 
 
 func _texte(parent: Control, taille: int, horizontal: int, vertical: int) -> Label:
@@ -171,10 +230,106 @@ func _texte(parent: Control, taille: int, horizontal: int, vertical: int) -> Lab
 	texte.vertical_alignment = vertical
 	texte.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texte.add_theme_font_size_override("font_size", taille)
+	texte.add_theme_font_override("font", gras)
 	texte.add_theme_color_override("font_outline_color", Color("#1d2433"))
 	texte.add_theme_constant_override("outline_size", int(taille / 4.0))
 	parent.add_child(texte)
 	return texte
+
+
+# La pluie ou la neige : des gouttes ou des flocons qui naissent au-dessus de la caméra.
+func _faire_tomber(camera: Camera3D, quoi: String) -> void:
+	if quoi == "":
+		return
+	var matiere := StandardMaterial3D.new()
+	matiere.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var chute := CPUParticles3D.new()
+	chute.local_coords = false  # une goutte tombe tout droit, même si la caméra tourne
+	chute.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	chute.emission_box_extents = Vector3(24, 1, 24)
+	chute.position = Vector3(0, 13, -16)  # au-dessus de la caméra, et un peu devant
+	chute.gravity = Vector3.ZERO
+	chute.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if quoi == "pluie":
+		var goutte := BoxMesh.new()
+		goutte.size = Vector3(0.03, 0.9, 0.03)
+		matiere.albedo_color = Color(0.82, 0.9, 1.0, 0.4)
+		matiere.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		goutte.material = matiere
+		chute.mesh = goutte
+		chute.amount = Meteo.PLUIE_GOUTTES
+		chute.lifetime = 0.75
+		chute.direction = Vector3(0.12, -1, 0)
+		chute.spread = 2.0
+		chute.initial_velocity_min = 30.0
+		chute.initial_velocity_max = 36.0
+	else:
+		var flocon := SphereMesh.new()
+		flocon.radius = 0.06
+		flocon.height = 0.12
+		flocon.radial_segments = 6
+		flocon.rings = 3
+		matiere.albedo_color = Color.WHITE
+		flocon.material = matiere
+		chute.mesh = flocon
+		chute.amount = Meteo.NEIGE_FLOCONS
+		chute.lifetime = 5.0
+		chute.direction = Vector3(0.2, -1, 0.1)
+		chute.spread = 22.0
+		chute.initial_velocity_min = 3.5
+		chute.initial_velocity_max = 6.0
+		chute.emission_box_extents = Vector3(30, 8, 30)
+	chute.preprocess = chute.lifetime
+	camera.add_child(chute)
+
+
+# La jauge de boost, en bas à droite de l'écran du joueur.
+func _jauge(parent: Control) -> Dictionary:
+	var largeur := 280.0
+	var fond := Panel.new()
+	fond.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	fond.offset_left = -largeur - 22.0
+	fond.offset_right = -14.0
+	fond.offset_top = -50.0
+	fond.offset_bottom = -14.0
+	fond.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var cadre := StyleBoxFlat.new()
+	cadre.bg_color = Color("#1d2433", 0.8)
+	cadre.set_corner_radius_all(18)
+	cadre.set_border_width_all(3)
+	cadre.border_color = Color("#f4f6ff")
+	fond.add_theme_stylebox_override("panel", cadre)
+	parent.add_child(fond)
+	var plein := Panel.new()
+	plein.position = Vector2(4, 4)
+	plein.size = Vector2(0, 28)
+	plein.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var couleur := StyleBoxFlat.new()
+	couleur.set_corner_radius_all(14)
+	plein.add_theme_stylebox_override("panel", couleur)
+	fond.add_child(plein)
+	var nom := Label.new()
+	nom.set_anchors_preset(Control.PRESET_FULL_RECT)
+	nom.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nom.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	nom.add_theme_font_size_override("font_size", 17)
+	nom.add_theme_font_override("font", gras)
+	nom.add_theme_color_override("font_outline_color", Color("#1d2433"))
+	nom.add_theme_constant_override("outline_size", 6)
+	fond.add_child(nom)
+	return {"plein": plein, "couleur": couleur, "nom": nom, "largeur": largeur}
+
+
+func _montrer_la_jauge(jauge: Dictionary, kart: Node3D, touche: String) -> void:
+	var pleine: bool = kart.reserve >= 1.0
+	jauge["plein"].size.x = jauge["largeur"] * kart.reserve
+	jauge["plein"].visible = kart.reserve > 0.03
+	# Jaune quand elle se remplit, orange quand on s'en sert, et elle clignote quand elle est pleine.
+	var teinte := Color(R.COULEUR_BOOST[1 if kart.booste else 0])
+	if pleine and not kart.booste and int(temps * 4.0) % 2 == 0:
+		teinte = Color.WHITE
+	jauge["couleur"].bg_color = teinte
+	jauge["nom"].text = ("BOOST : touche %s" % touche) if kart.reserve >= R.BOOST_MINIMUM else "BOOST"
 
 
 # ── Les commandes des joueurs ────────────────────────────────
@@ -197,7 +352,7 @@ func _lire(joueur: int) -> Vector2:
 		volant += float(Input.is_joy_button_pressed(joueur, JOY_BUTTON_DPAD_RIGHT)) - float(Input.is_joy_button_pressed(joueur, JOY_BUTTON_DPAD_LEFT))
 		if Input.is_joy_button_pressed(joueur, JOY_BUTTON_A) or Input.get_joy_axis(joueur, JOY_AXIS_TRIGGER_RIGHT) > 0.3:
 			gaz += 1.0
-		if Input.is_joy_button_pressed(joueur, JOY_BUTTON_B) or Input.get_joy_axis(joueur, JOY_AXIS_TRIGGER_LEFT) > 0.3:
+		if Input.is_joy_button_pressed(joueur, JOY_BUTTON_B):
 			gaz -= 1.0
 		# En avion, le stick sert aussi à monter et à descendre.
 		if aerien and absf(Input.get_joy_axis(joueur, JOY_AXIS_LEFT_Y)) > 0.2:
@@ -205,14 +360,14 @@ func _lire(joueur: int) -> Vector2:
 	return Vector2(clampf(volant, -1.0, 1.0), clampf(gaz, -1.0, 1.0))
 
 
-# Les quatre boutons d'un joueur : déraper, sauter, tirer, utiliser l'objet.
+# Les cinq boutons d'un joueur : déraper, sauter, tirer, utiliser l'objet, lâcher le boost.
 func _boutons(joueur: int) -> Array:
 	var touches: Array = TOUCHES_SEUL
 	if vues.size() > 1:
 		touches = TOUCHES_JOUEUR_1 if joueur == 0 else TOUCHES_JOUEUR_2
 	var appuyes: Array = []
-	for b in 4:
-		var appuye := Input.is_joy_button_pressed(joueur, MANETTE[b])
+	for b in 5:
+		var appuye := Input.get_joy_axis(joueur, JOY_AXIS_TRIGGER_LEFT) > 0.3 if b == 4 else Input.is_joy_button_pressed(joueur, MANETTE[b])
 		for t in touches[b]:
 			appuye = appuye or Input.is_physical_key_pressed(t)
 		appuyes.append(appuye)
@@ -262,6 +417,12 @@ func _physics_process(dt: float) -> void:
 		"chasse":
 			_ramasser_les_graines()
 			terminee = temps >= R.CHASSE_DUREE
+		"duel":
+			# Le duel finit quand le boss est K.-O., ou dès que l'un des deux passe la ligne.
+			duel.avancer(dt)
+			if boss_kart.ko and duel.joueur.arrivee < 0.0:
+				duel.joueur.arrivee = temps
+			terminee = karts.any(func(k): return k.arrivee >= 0.0)
 		_:
 			if epreuve == "chrono":
 				_suivre_le_fantome()
@@ -272,7 +433,7 @@ func _physics_process(dt: float) -> void:
 		annoncee = true
 		finie.emit(classement().map(func(k): return {"nom": k.pilote["nom"], "temps": k.arrivee, "humain": k.humain,
 			"touches": k.touches, "retours": k.retours, "tirs": k.tirs, "cagettes": k.cagettes, "glisses": k.glisses,
-			"score": k.score, "detail": _detail(k)}))
+			"score": k.score, "detail": _detail(k), "boss": k == boss_kart, "vie": k.vie if k == boss_kart else 0}))
 
 
 # ── Les épreuves ─────────────────────────────────────────────
@@ -285,6 +446,15 @@ func _preparer_l_epreuve() -> void:
 			piste.tours = 999
 			for i in R.CHASSE_GRAINES:
 				piste.semer()
+		"duel":
+			# Le boss roule à peu près aussi vite que le joueur, quel que soit son pilote.
+			for kart in karts:
+				if kart != boss_kart:
+					boss_kart.vmax = kart.vmax * float(boss["niveau"])
+					boss_kart.acceleration = kart.acceleration * 1.2
+					boss_kart.braquage = 2.6
+					boss_kart.cote = 0.0
+					kart.pepins = maxi(kart.pepins, H.PEPINS_DU_DUEL)
 		"patate":
 			piste.tours = 999
 			for kart in karts:
@@ -326,6 +496,9 @@ func _detail(kart: Node3D) -> String:
 			return "%d graine%s" % [kart.score, "s" if kart.score > 1 else ""]
 		"elimination", "patate":
 			return "éliminé" if kart.elimine else "gagnant"
+		"duel":
+			if kart == boss_kart:
+				return "K.-O." if kart.ko else ("encore %d point%s de vie" % [kart.vie, "s" if kart.vie > 1 else ""])
 	return ""
 
 
@@ -430,6 +603,7 @@ func _commander(kart: Node3D, commande: Vector2, boutons: Array) -> void:
 	kart.bouton_saut = boutons[1]
 	kart.bouton_tir = boutons[2]
 	kart.bouton_objet = boutons[3]
+	kart.bouton_boost = boutons.size() > 4 and boutons[4]
 
 
 # ── Les bonus ────────────────────────────────────────────────
@@ -448,8 +622,10 @@ func _ramasser_les_cagettes() -> void:
 				break
 
 
-func _lancer_un_pepin(kart: Node3D) -> void:
-	var avant: Vector3 = kart.devant()
+# direction : où va le pépin (si on n'écrit rien : droit devant le kart).
+# teinte : la couleur d'un projectile de boss, plus gros qu'un pépin.
+func _lancer_un_pepin(kart: Node3D, direction := Vector3.ZERO, teinte = null) -> void:
+	var avant: Vector3 = kart.devant() if direction == Vector3.ZERO else direction
 	var forme := SphereMesh.new()
 	forme.radius = 0.3
 	forme.height = 0.6
@@ -462,13 +638,22 @@ func _lancer_un_pepin(kart: Node3D) -> void:
 		brun.roughness = 0.2
 		brun.emission_enabled = true
 		brun.emission = Color("#ff8f00")
+	if teinte != null:
+		forme.radius = 0.55
+		forme.height = 1.1
+		brun.albedo_color = teinte
+		brun.emission_enabled = true
+		brun.emission = teinte
 	var pepin := MeshInstance3D.new()
 	pepin.mesh = forme
 	pepin.material_override = brun
 	pepin.basis = Basis.looking_at(avant) * Basis.from_scale(Vector3(0.7, 0.7, 1.7))
-	pepin.position = kart.ou_suis_je() + avant * 2.2
+	pepin.position = kart.ou_suis_je() + avant * (4.5 if teinte != null else 2.2)
 	add_child(pepin)
 	var vitesse: float = maxf(kart.vitesse, 0.0) + R.PEPIN_VITESSE + (Coupes.PEPIN_DORE_VITESSE if kart.dores else 0.0)
+	if direction != Vector3.ZERO:
+		# Un tir de boss est plus lent qu'un pépin : on peut l'éviter.
+		vitesse = maxf(R.PEPIN_VITESSE * 0.6, kart.vitesse * kart.devant().dot(avant) + R.PEPIN_VITESSE * 0.6)
 	pepins.append({"noeud": pepin, "direction": avant, "vitesse": vitesse, "vie": 2.5, "tireur": kart, "dore": kart.dores})
 
 
@@ -495,9 +680,10 @@ func _avancer_les_pepins(dt: float) -> void:
 		for kart in karts:
 			var ecart: Vector3 = kart.ou_suis_je() - la
 			# Un kart qui saute assez haut laisse passer le pépin sous lui.
-			if kart != p["tireur"] and Vector2(ecart.x, ecart.z).length() < (2.4 if aerien else 1.7) and absf(ecart.y) < (2.0 if aerien else 0.9):
+			if kart != p["tireur"] and Vector2(ecart.x, ecart.z).length() < (2.4 if aerien else kart.rayon_touche) and absf(ecart.y) < (2.0 if aerien else 0.9):
 				kart.recevoir_pepin(p["dore"])
 				p["tireur"].tirs += 1
+				p["tireur"].remplir(R.BOOST_TIR)
 				if epreuve == "chasse":
 					kart.score = maxi(0, kart.score - R.CHASSE_PEPIN)
 				if epreuve == "patate" and patate.get("porteur") == p["tireur"]:
@@ -606,6 +792,7 @@ func _process(dt: float) -> void:
 				if record > 0.0:
 					vue["tour"].text += "     Record : %s" % _minutes(record)
 		vue["place"].text = "1er" if place == 1 else "%de" % place
+		vue["place"].add_theme_color_override("font_color", Color(R.COULEUR_BOOST[0]) if place == 1 else Color.WHITE)
 		var message := ""
 		if temps < -3.0:
 			message = ""
@@ -615,6 +802,8 @@ func _process(dt: float) -> void:
 			message = "Partez !"
 		elif kart.elimine:
 			message = "Éliminé !"
+		elif epreuve == "duel" and fin >= 0.0:
+			message = "Gagné !" if ordre[0] == kart else "Perdu !"
 		elif kart.arrivee >= 0.0:
 			message = "Gagné !" if epreuve in ["elimination", "patate"] else "Arrivée !"
 		elif epreuve == "chasse" and temps >= R.CHASSE_DUREE:
@@ -622,6 +811,7 @@ func _process(dt: float) -> void:
 		vue["message"].text = message
 		vue["bonus"].text = "Pépins : %d     Objet : %s" % [kart.pepins, NOMS_OBJETS.get(kart.objet, kart.objet)]
 		vue["annonce"].text = kart.annonce if kart.annonce_temps > 0.0 else ""
+		_montrer_la_jauge(vue["jauge"], kart, "I" if vues.size() > 1 and vue == vues[0] else "B")
 	_cameras(minf(1.0, dt * 5.0))
 
 
@@ -639,5 +829,7 @@ func _cameras(douceur: float) -> void:
 		var direction := Vector3(-sin(vue["cap"]), 0, -cos(vue["cap"]))
 		var ici: Vector3 = kart.ou_suis_je()
 		var camera: Camera3D = vue["camera"]
+		# Pendant un turbo, la caméra voit plus large : on a l'impression d'aller plus vite.
+		camera.fov = lerpf(camera.fov, 76.0 if kart.turbo > 0.0 else 65.0, minf(1.0, douceur * 0.8))
 		camera.global_position = ici - direction * 7.5 + Vector3.UP * 3.4
 		camera.look_at(ici + direction * 4.0 + Vector3.UP * 0.8)

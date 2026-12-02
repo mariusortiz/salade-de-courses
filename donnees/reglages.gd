@@ -22,6 +22,16 @@ const DERAPAGE_PETIT_TURBO := 0.8   # secondes de dérapage pour gagner un petit
 const DERAPAGE_GRAND_TURBO := 1.8   # secondes de dérapage pour gagner un grand turbo
 const COULEUR_ETINCELLES := ["#ffffff", "#ffd54f", "#ff4081"]  # au début, petit turbo, grand turbo
 
+# La jauge de boost : elle se remplit en jouant bien, et on la vide quand on veut avec le bouton du boost
+const BOOST_DUREE := 3.0      # secondes de boost avec une jauge pleine
+const BOOST_MINIMUM := 0.15   # il faut au moins ça dans la jauge (1 = pleine) pour lancer le boost
+const BOOST_DERAPAGE := 0.22  # ce que la jauge gagne à chaque seconde de dérapage
+const BOOST_VOL := 0.12       # à chaque seconde passée en l'air (un saut, un tremplin)
+const BOOST_CAGETTE := 0.1    # en ramassant une cagette
+const BOOST_TIR := 0.2        # en touchant un adversaire avec un pépin
+const BOOST_ANNEAU := 0.05    # en avion : à chaque anneau traversé
+const COULEUR_BOOST := ["#ffd54f", "#ff6b3d"]  # la jauge qui se remplit, puis la jauge pleine
+
 # Le mode Avions
 const AVION_HAUT_MONTE := false  # false = comme un vrai manche : Haut fait piquer, Bas fait monter
 const AVION_MANCHE := 1.8     # la vitesse à laquelle l'avion lève ou baisse le nez
@@ -31,6 +41,8 @@ const COULEUR_ANNEAUX := ["#ffffff", "#ffb300", "#ffee58"]  # normal, turbo, le 
 
 # Les obstacles : les toucher fait faire un tête-à-queue
 const OBSTACLES_VITESSE := 1.2  # la vitesse de ceux qui bougent
+const OBSTACLES_SAUT := 5.0     # la hauteur des obstacles qui rebondissent (on passe dessous quand ils sont en l'air)
+const OBSTACLES_ROULE := 20.0   # ceux qui roulent le long de la route vont jusqu'à 20 m devant et 20 m derrière
 const OBSTACLES_AVIONS := 3     # en avion : un obstacle tous les 3 anneaux
 
 # Les graines : la monnaie du magasin
@@ -74,6 +86,7 @@ const HAUTEUR_BARRIERES := 0.9
 const NOMBRE_ARBRES := 90
 const NOMBRE_ROCHERS := 25
 const NOMBRE_BUISSONS := 40
+const NOMBRE_HERBES := 450    # les touffes d'herbe et les plantes
 const NOMBRE_FLEURS := 500
 const NOMBRE_NUAGES := 14
 const COULEUR_CIEL := ["#3f8fe0", "#bfe6ff"]  # en haut, puis à l'horizon

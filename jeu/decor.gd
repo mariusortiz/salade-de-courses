@@ -5,6 +5,7 @@ extends RefCounted
 
 const R = preload("res://donnees/reglages.gd")
 const Fruit = preload("res://jeu/fruit.gd")
+const Modeles = preload("res://jeu/modeles.gd")
 
 const FRUITS = ["#e53935", "#fb8c00", "#fdd835", "#8e24aa", "#d81b60", "#7cb342"]
 
@@ -19,54 +20,66 @@ const FRUITS = ["#e53935", "#fb8c00", "#fdd835", "#8e24aa", "#d81b60", "#7cb342"
 #   gravite     1 = normale, 0.5 = on flotte       adherence  1 = normale, 0.4 = ça glisse
 #   arc_en_ciel true = la route change de couleur tout le long
 #   tribunes    true = des tribunes au départ
+#   relief      la hauteur des collines autour du circuit (0 = tout plat, 1 = des collines, 2 = des montagnes)
+#   bas_cote    la couleur de la bande de terre au bord de la route ("" = le jeu choisit)
+#   meteos      les temps possibles (voir donnees/meteo.gd). Répéter un mot pour qu'il sorte plus souvent.
 const AMBIANCES = {
 	"campagne": {
 		"ciel": R.COULEUR_CIEL, "sol": R.COULEUR_HERBE, "sol_grain": 0.05, "sol_dessine": true,
 		"route": R.COULEUR_ROUTE, "lignes": R.COULEUR_LIGNES, "barrieres": R.COULEUR_BARRIERES,
 		"soleil": 1.0, "lumiere": ["#dbe9ff", 0.75], "brume": ["#ffffff", 0.0],
 		"gravite": 1.0, "adherence": 1.0, "arc_en_ciel": false, "tribunes": true,
+		"relief": 1.0, "bas_cote": "", "meteos": ["soleil", "soleil", "soleil", "couchant", "pluie", "orage", "brume"],
 	},
 	"espace": {
 		"ciel": ["#02030a", "#0b0a24"], "sol": [],
 		"route": ["#2a2350", "#342b63"], "lignes": ["#40e0ff", "#ff5cf4"], "barrieres": ["#40e0ff", "#7b5cff"],
 		"soleil": 0.9, "lumiere": ["#b9b4ff", 0.7], "gravite": 0.6, "tribunes": false,
+		"relief": 0.0, "meteos": ["calme"],
 	},
 	"montagne": {
 		"ciel": ["#2f7fd6", "#c4e3fb"], "sol": ["#467538", "#6f9659"],
 		"route": ["#6b6f78", "#5d616a"], "barrieres": ["#f5f5f5", "#c62828"],
 		"brume": ["#e8f4ff", 0.0005], "lumiere": ["#dbe9ff", 0.6],
+		"relief": 1.7, "meteos": ["soleil", "soleil", "neige", "neige", "brume", "couchant"],
 	},
 	"grotte": {
 		"ciel": ["#050308", "#0a0612"], "sol": ["#2a2433", "#3b3346"], "sol_grain": 0.12,
 		"route": ["#8f8f9c", "#7c7c8a"], "lignes": ["#ffffff", "#ffffff"], "barrieres": ["#b8b8c6", "#8d8d9c"],
 		"soleil": 0.0, "lumiere": ["#c9beff", 0.6], "brume": ["#0a0612", 0.0025],
 		"arc_en_ciel": true, "tribunes": false,
+		"relief": 0.0, "meteos": ["calme"],
 	},
 	"pizza": {
 		"ciel": ["#f4b860", "#ffe9c4"], "sol": ["#f2c14e", "#f7dc8b"], "sol_grain": 0.09,
 		"route": ["#c0392b", "#a93226"], "lignes": ["#ffe9a8", "#ffe9a8"], "barrieres": ["#d9a05b", "#b9773a"],
 		"lumiere": ["#fff1d6", 0.85], "sol_dessine": false,
+		"relief": 0.0, "meteos": ["soleil", "soleil", "couchant"],
 	},
 	"aquarium": {
 		"ciel": ["#0a4f7a", "#2aa5c9"], "sol": ["#a8915c", "#c4ae78"], "sol_grain": 0.1,
 		"route": ["#2f6f8f", "#28627f"], "lignes": ["#bff3ff", "#ffe082"], "barrieres": ["#ff8a65", "#fff3e0"],
 		"soleil": 0.5, "lumiere": ["#9fe3ff", 0.6], "brume": ["#1f8fb5", 0.007],
 		"gravite": 0.8, "tribunes": false,
+		"relief": 0.0, "bas_cote": "#d9c58c", "meteos": ["calme"],
 	},
 	"frigo": {
 		"ciel": ["#9fcbe6", "#d6ecf7"], "sol": ["#7fb2cf", "#a5cde2"], "sol_grain": 0.03,
 		"route": ["#5f93b3", "#5487a7"], "lignes": ["#ffffff", "#1e88e5"], "barrieres": ["#1e88e5", "#ffffff"],
 		"soleil": 0.4, "lumiere": ["#eaf6ff", 0.5], "brume": ["#e3f2fa", 0.0012],
 		"adherence": 0.4, "tribunes": false,
+		"relief": 0.0, "bas_cote": "#c9e3f0", "meteos": ["calme", "calme", "neige", "brume"],
 	},
 	"potager": {
 		"ciel": ["#3f8fe0", "#cfeaff"], "sol": ["#6b4a2e", "#84603d"], "sol_grain": 0.08,
 		"route": ["#8a8f7a", "#7d826e"], "barrieres": ["#8d5a2b", "#c9925a"],
+		"relief": 0.6, "meteos": ["soleil", "soleil", "soleil", "pluie", "couchant"],
 	},
 }
 
 var p: Node3D                 # la piste qu'on décore
 var h: RandomNumberGenerator  # le hasard de la piste (toujours le même décor)
+var enneige := false          # true = il neige : les arbres et les rochers sont blancs
 
 
 static func ambiance(nom: String) -> Dictionary:
@@ -78,22 +91,29 @@ static func ambiance(nom: String) -> Dictionary:
 func planter(piste: Node3D, nom: String) -> void:
 	p = piste
 	h = piste.hasard
+	enneige = piste.temps_du_jour.get("tombe", "") == "neige"
 	if has_method(nom):
 		call(nom)
 	else:
 		push_warning("Décor inconnu : %s. On met la campagne." % nom)
 		campagne()
+	if p.ambiance["relief"] > 0.0 and p.ambiance["sol_dessine"]:
+		_foret_au_loin()
 
 
 # ── Les décors ───────────────────────────────────────────────
 
 func campagne() -> void:
-	_arbres(R.NOMBRE_ARBRES, [0, 1, 2])
+	_arbres(R.NOMBRE_ARBRES, [0, 0, 1, 2])
 	_rochers(R.NOMBRE_ROCHERS)
 	_buissons(R.NOMBRE_BUISSONS)
-	_fleurs()
+	_herbes(R.NOMBRE_HERBES)
 	_bottes_de_paille()
-	_collines(Color(R.COULEUR_HERBE[0]).darkened(0.1))
+	# Quelques souches et quelques troncs couchés.
+	var bois: Array = []
+	for ou in _places(14, 3.0):
+		bois.append(["nature/TreeStump" if h.randf() < 0.5 else "nature/WoodLog", Modeles.ici(ou, h.randf() * TAU, h.randf_range(1.6, 2.4))])
+	Modeles.semer(p, bois)
 	_nuages()
 	_montgolfieres()
 
@@ -161,6 +181,8 @@ func montagne() -> void:
 
 	_arbres(170, [1])
 	_rochers(60)
+	_buissons(25)
+	_herbes(250)
 	for ou in _places(40, 4.0):
 		p._objet(p._boule(1.0), neige, ou, Vector3(h.randf_range(3, 7), 0.5, h.randf_range(3, 6)))  # des plaques de neige
 
@@ -194,6 +216,11 @@ func grotte() -> void:
 		var haut = h.randf_range(3, 10)
 		p._objet(p._cylindre(0.0, h.randf_range(1.0, 2.4), haut), roche, ou + Vector3(0, haut / 2.0, 0))
 	_rochers(40)
+	# Des champignons géants.
+	var champignons: Array = []
+	for ou in _places(45, 3.0):
+		champignons.append(["potager/Mushroom_4", Modeles.ici(ou, h.randf() * TAU, h.randf_range(3.0, 9.0))])
+	Modeles.semer(p, champignons)
 
 	# Les cristaux de toutes les couleurs. Ils brillent, et certains éclairent vraiment.
 	var cristal = p._cylindre(0.0, 0.7, 3.5)
@@ -314,17 +341,14 @@ func aquarium() -> void:
 		var bulle: MeshInstance3D = p._objet(p._boule(h.randf_range(0.25, 0.8)), savon, Vector3(ou.x, h.randf_range(0, 55), ou.y))
 		bulle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		p.animes.append({"noeud": bulle, "monte": h.randf_range(2.0, 5.0), "plafond": 55.0})
-	for i in 16:
+	var especes = ["Clownfish", "BlueTang", "Puffer", "YellowTang", "Shark", "Goldfish", "Betta", "MoorishIdol", "Koi", "Anglerfish", "Sunfish", "Swordfish"]
+	for i in 18:
 		var poisson = Node3D.new()
-		var peau = p._matiere(["#ff7043", "#ffca28", "#42a5f5", "#ec407a", "#7e57c2"][i % 5])
-		var taille = h.randf_range(1.0, 3.0)
 		p.add_child(poisson)
-		p._objet(p._boule(1.0), peau, Vector3.ZERO, Vector3(0.6, 1.0, 2.0) * taille, poisson)
-		var queue: MeshInstance3D = p._objet(p._cylindre(0.0, 1.0, 1.6), peau, Vector3(0, 0, 2.5) * taille, Vector3(0.25, 1, 1) * taille, poisson)
-		queue.rotation.x = -PI / 2.0
-		for x: float in [-1.0, 1.0]:
-			p._objet(p._boule(0.22), p._matiere("#ffffff"), Vector3(x * 0.5, 0.3, -1.2) * taille, Vector3.ONE * taille, poisson)
-			p._objet(p._boule(0.11), p._matiere("#111111"), Vector3(x * 0.6, 0.3, -1.3) * taille, Vector3.ONE * taille, poisson)
+		# Le poisson nage vraiment : son modèle a une animation. Sa tête regarde vers l'avant du tour.
+		var nageur: Node3D = Modeles.anime(poisson, "poissons/" + especes[i % especes.size()], "Swim")
+		nageur.rotation.y = PI
+		nageur.scale = Vector3.ONE * h.randf_range(0.5, 1.5) * (2.2 if especes[i % especes.size()] == "Shark" else 1.0)
 		var centre = p._au_hasard_dans_la_zone()
 		p.animes.append({"noeud": poisson, "centre": Vector3(centre.x, h.randf_range(8, 30), centre.y), "rayon": h.randf_range(15, 50), "vitesse": h.randf_range(0.1, 0.3), "angle": h.randf() * TAU})
 
@@ -388,31 +412,17 @@ func potager() -> void:
 	var vert = p._matiere("#3fa34d")
 	var fonce = p._matiere("#2f7d3a")
 	var fane = Fruit._capsule(0.3, 5.0)
-	# Les carottes : on ne voit que le haut, et les fanes.
-	for ou in _places(34, 3.0):
-		p._objet(p._cylindre(1.7, 1.4, 1.6), p._matiere("#f57c00"), ou + Vector3(0, 0.6, 0))
-		for j in 6:
-			var f: MeshInstance3D = p._objet(fane, vert if j % 2 == 0 else fonce, ou + Vector3(cos(j * 1.05) * 0.9, 3.4, sin(j * 1.05) * 0.9))
-			f.rotation = Vector3(sin(j * 1.05) * 0.35, 0, -cos(j * 1.05) * 0.35)
-	# Les citrouilles.
-	for ou in _places(16, 5.0):
-		var taille = h.randf_range(2.5, 4.5)
-		for j in 5:
-			var tranche: MeshInstance3D = p._objet(p._boule(1.0), p._matiere("#ef6c00" if j % 2 == 0 else "#f57c00"), ou + Vector3(0, taille * 0.75, 0), Vector3(0.75, 0.8, 1.0) * taille)
-			tranche.rotation.y = j * PI / 5.0
-		p._objet(p._cylindre(0.3, 0.45, 1.4), fonce, ou + Vector3(0, taille * 1.6, 0))
-	# Les choux.
-	for ou in _places(24, 3.5):
-		p._objet(p._boule(2.4), p._matiere("#8bc34a"), ou + Vector3(0, 2.0, 0))
-		for j in 6:
-			var feuille: MeshInstance3D = p._objet(p._boule(2.2), fonce if j % 2 == 0 else vert, ou + Vector3(cos(j * 1.05) * 1.8, 1.2, sin(j * 1.05) * 1.8), Vector3(1.0, 0.8, 0.3))
-			feuille.rotation.y = -j * 1.05 + PI / 2.0
-	# Les pieds de tomates, avec leur tuteur.
-	for ou in _places(18, 3.5):
-		p._objet(p._cylindre(0.2, 0.2, 10.0), p._matiere("#8d6e63"), ou + Vector3(0, 5, 0))
-		for j in 5:
-			p._objet(p._boule(1.6), fonce if j % 2 == 0 else vert, ou + Vector3(cos(j * 2.4) * 0.9, 2.0 + j * 1.5, sin(j * 2.4) * 0.9))
-			p._objet(p._boule(0.8), p._matiere("#e53935"), ou + Vector3(cos(j * 2.4 + 1.5) * 1.9, 2.4 + j * 1.5, sin(j * 2.4 + 1.5) * 1.9))
+	# Les légumes géants : [le modèle, combien, la place qu'il lui faut, sa taille la plus petite et la plus grande].
+	var legumes: Array = []
+	for sorte in [
+			["potager/Carrot_4", 34, 3.0, 4.0, 6.5], ["potager/Pumpkin_Crop", 14, 5.0, 6.0, 10.0], ["potager/Pumpkin_4", 12, 5.0, 4.5, 6.5],
+			["potager/Lettuce_4", 22, 3.5, 4.5, 6.5], ["potager/Tomato_4", 20, 3.5, 4.5, 6.5], ["potager/Corn_4", 26, 3.0, 4.5, 6.5],
+			["potager/Watermelon_Crop", 10, 5.0, 8.0, 12.0], ["potager/Watermelon_4", 10, 5.0, 4.5, 6.0], ["potager/Beet_4", 18, 3.0, 4.5, 6.5],
+			["potager/Mushroom_4", 12, 3.0, 4.0, 8.0], ["potager/Tomato_Crop", 12, 3.0, 12.0, 18.0]]:
+		for ou in _places(sorte[1], sorte[2]):
+			legumes.append([sorte[0], Modeles.ici(ou, h.randf() * TAU, h.randf_range(sorte[3], sorte[4]))])
+	Modeles.semer(p, legumes)
+	_herbes(200)
 	# Les tournesols.
 	for ou in _places(28, 3.0):
 		var haut = h.randf_range(8, 12)
@@ -446,8 +456,6 @@ func potager() -> void:
 		anse.inner_radius = 5.0
 		anse.outer_radius = 6.2
 		p._objet(anse, metal, ou + Vector3(-8, 9, 0)).rotation.x = PI / 2.0
-	_fleurs()
-	_collines(Color("#4f9e3a"))
 	_nuages()
 
 
@@ -505,51 +513,69 @@ func obstacle(nom: String) -> Node3D:
 
 # ── Les morceaux de décor qui servent plusieurs fois ─────────
 
-# sortes : 0 = arbre rond, 1 = sapin, 2 = arbre fruitier
+# Les modèles des arbres. Quand il neige, les sapins sont blancs.
+func _modeles_d_arbres(sorte: int) -> Array:
+	if sorte == 1:
+		return range(1, 6).map(func(n): return "nature/PineTree_%s%d" % ["Snow_" if enneige else "", n])
+	if sorte == 2:
+		return ["potager/Apple_4", "potager/Orange_4", "potager/Apple_4", "nature/CommonTree_3"]
+	return ["nature/CommonTree_1", "nature/CommonTree_2", "nature/CommonTree_3", "nature/CommonTree_4", "nature/CommonTree_5", "nature/BirchTree_1", "nature/BirchTree_2", "nature/Willow_1"]
+
+
+# sortes : 0 = arbre feuillu, 1 = sapin, 2 = arbre fruitier
 func _arbres(nombre: int, sortes: Array) -> void:
-	var tronc = p._cylindre(0.4, 0.6, 3.0)
-	var feuillage = p._boule(2.6)
-	var etage = p._cylindre(0.0, 2.2, 3.0)
-	var fruit = p._boule(0.35)
-	var bois = p._matiere("#7a5230")
-	var verts = [p._matiere("#2f8f3a"), p._matiere("#3fa34d"), p._matiere("#267a45")]
-	var sapin = p._matiere("#1f6b4a")
-	var i = 0
+	var arbres: Array = []
 	for ou in _places(nombre, 5.0):
-		i += 1
-		var sorte: int = sortes[h.randi_range(0, sortes.size() - 1)]
-		var arbre = Node3D.new()
-		arbre.position = ou
-		arbre.scale = Vector3.ONE * h.randf_range(0.8, 1.4)
-		arbre.rotation.y = h.randf() * TAU
-		p.add_child(arbre)
-		p._objet(tronc, bois, Vector3(0, 1.5, 0), Vector3.ONE, arbre)
-		if sorte == 1:
-			for j in 3:
-				p._objet(etage, sapin, Vector3(0, 3.2 + j * 1.6, 0), Vector3.ONE * (1.0 - j * 0.22), arbre)
-		else:
-			p._objet(feuillage, verts[i % 3], Vector3(0, 4.6, 0), Vector3.ONE, arbre)
-			p._objet(feuillage, verts[(i + 1) % 3], Vector3(1.4, 3.8, 0.6), Vector3.ONE * 0.6, arbre)
-			if sorte == 2:
-				var couleur = p._matiere(FRUITS[h.randi_range(0, 2)])
-				for j in 7:
-					var direction = Vector3(cos(j * 0.9), 0.3 * sin(j * 2.1), sin(j * 0.9)).normalized()
-					p._objet(fruit, couleur, Vector3(0, 4.6, 0) + direction * 2.55, Vector3.ONE, arbre)
+		var modeles: Array = _modeles_d_arbres(sortes[h.randi_range(0, sortes.size() - 1)])
+		arbres.append([modeles[h.randi_range(0, modeles.size() - 1)], Modeles.ici(ou, h.randf() * TAU, h.randf_range(2.3, 3.8))])
+	Modeles.semer(p, arbres)
+
+
+# Sur les collines autour du circuit, une forêt qu'on voit de loin.
+func _foret_au_loin() -> void:
+	var sortes: Array = [1] if p.ambiance["relief"] > 1.5 else [0, 0, 1]
+	var arbres: Array = []
+	var centre: Vector2 = p.zone.get_center()
+	var rayon: float = maxf(p.zone.size.x, p.zone.size.y) / 2.0
+	for i in 420:
+		var angle = h.randf() * TAU
+		var loin = rayon + h.randf_range(-20.0, 330.0)
+		var ou = centre + Vector2(cos(angle), sin(angle)) * loin
+		if p.zone.has_point(ou):
+			continue  # dans la zone du circuit, c'est le décor qui plante
+		var modeles: Array = _modeles_d_arbres(sortes[h.randi_range(0, sortes.size() - 1)])
+		arbres.append([modeles[h.randi_range(0, modeles.size() - 1)], Modeles.ici(Vector3(ou.x, p.hauteur_du_sol(ou.x, ou.y) - 0.3, ou.y), h.randf() * TAU, h.randf_range(3.5, 6.5))])
+	Modeles.semer(p, arbres, false)
 
 
 func _rochers(nombre: int) -> void:
-	var gris = [p._matiere("#8a8f98"), p._matiere("#6f747d")]
+	var rochers: Array = []
 	for ou in _places(nombre, 3.0):
-		var m: MeshInstance3D = p._objet(p._boule(1.0), gris[h.randi_range(0, 1)], ou, Vector3(1.4, 0.8, 1.0) * h.randf_range(0.6, 2.0))
-		m.rotation.y = h.randf() * TAU
+		var modele = "nature/Rock_Snow_%d" % h.randi_range(1, 4) if enneige else ("nature/Rock_Moss_%d" % h.randi_range(1, 3) if h.randf() < 0.3 else "nature/Rock_%d" % h.randi_range(1, 7))
+		rochers.append([modele, Modeles.ici(ou, h.randf() * TAU, h.randf_range(1.4, 4.5))])
+	Modeles.semer(p, rochers)
 
 
 func _buissons(nombre: int) -> void:
-	var verts = [p._matiere("#3c8d3f"), p._matiere("#56a64b")]
+	var buissons: Array = []
 	for ou in _places(nombre, 2.5):
-		var taille = h.randf_range(0.7, 1.3)
-		for j in 3:
-			p._objet(p._boule(1.0), verts[j % 2], ou + Vector3((j - 1) * 0.9 * taille, 0.4, (j % 2) * 0.5), Vector3(1.0, 0.75, 1.0) * taille)
+		var modele = "nature/Bush_Snow_%d" % h.randi_range(1, 2) if enneige else ["nature/Bush_1", "nature/Bush_2", "nature/BushBerries_1", "nature/BushBerries_2"][h.randi_range(0, 3)]
+		buissons.append([modele, Modeles.ici(ou, h.randf() * TAU, h.randf_range(1.3, 2.4))])
+	Modeles.semer(p, buissons)
+
+
+# Des touffes d'herbe, des plantes et des fleurs : beaucoup près de la route, là où on les voit bien,
+# et d'autres un peu partout.
+func _herbes(nombre: int) -> void:
+	if enneige:
+		return  # sous la neige, on ne voit plus l'herbe
+	var modeles = ["nature/Grass", "nature/Grass_2", "nature/Grass_Short", "nature/Grass", "nature/Plant_1", "nature/Plant_3", "nature/Plant_5", "nature/Flowers", "nature/Wheat"]
+	var herbes: Array = []
+	for b in _bords(nombre, 4.2, 16.0):
+		herbes.append([modeles[h.randi_range(0, modeles.size() - 1)], Modeles.ici(b[0], h.randf() * TAU, h.randf_range(1.2, 2.2))])
+	for ou in _places(nombre, 2.0):
+		herbes.append([modeles[h.randi_range(0, modeles.size() - 1)], Modeles.ici(ou, h.randf() * TAU, h.randf_range(1.2, 2.4))])
+	Modeles.semer(p, herbes, false)
 
 
 # Des fleurs de toutes les couleurs au bord de la route.

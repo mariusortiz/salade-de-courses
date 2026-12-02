@@ -5,6 +5,7 @@ extends Node3D
 
 const R = preload("res://donnees/reglages.gd")
 const Decor = preload("res://jeu/decor.gd")
+const Meteo = preload("res://donnees/meteo.gd")
 
 const FRUITS := ["#e53935", "#fb8c00", "#fdd835", "#8e24aa", "#d81b60", "#7cb342"]
 
@@ -33,6 +34,13 @@ var zone := Rect2()
 var hasard := RandomNumberGenerator.new()
 var ambiance: Dictionary  # les couleurs et les réglages du décor (voir decor.gd)
 var animes: Array = []    # les objets du décor qui bougent : poissons, bulles, astéroïdes
+var meteo := ""           # le temps qu'il fait ("" = tiré au hasard, voir donnees/meteo.gd)
+var temps_du_jour := {}   # les réglages de ce temps-là
+var air: Environment
+var soleil: DirectionalLight3D
+var prochain_eclair := 5.0
+var bosses: FastNoiseLite  # le bruit qui dessine les collines
+var eclair := 0.0         # secondes d'éclair qui restent
 
 
 # aerien : true = le mode Avions, avec des anneaux à traverser au-dessus de la route.
@@ -41,6 +49,16 @@ func construire(def: Dictionary, aerien := false) -> void:
 	tours = def.get("tours", 3)
 	var decor: String = def.get("decor", "campagne")
 	ambiance = Decor.ambiance(decor)
+	# La météo : celle qu'on a choisie, sinon une au hasard dans la liste du circuit ou du décor.
+	var possibles: Array = def.get("meteos", ambiance["meteos"])
+	if meteo == "" or not Meteo.METEOS.has(meteo):
+		meteo = possibles.pick_random()
+	temps_du_jour = Meteo.METEOS.get(meteo, {})
+	ambiance["adherence"] *= temps_du_jour.get("adherence", 1.0)
+	if temps_du_jour.get("tombe", "") == "neige" and not ambiance["sol"].is_empty():
+		# Quand il neige, le sol est tout blanc.
+		ambiance["sol"] = ambiance["sol"].map(func(c): return Color(c).lerp(Color("#f4f8fc"), 0.82).to_html())
+		ambiance["bas_cote"] = "#dfe7ee"
 	match regle:
 		"lune":
 			ambiance["gravite"] *= 0.5
@@ -79,6 +97,7 @@ func construire(def: Dictionary, aerien := false) -> void:
 		for bouts in def.get("secrets", []):
 			_tracer_un_raccourci(float(bouts[0]) * longueur, float(bouts[1]) * longueur, true)
 	_route()
+	_bas_cotes()
 	_piliers()
 	for numero in raccourcis.size():
 		_construire_un_raccourci(numero)
@@ -107,9 +126,20 @@ func _process(dt: float) -> void:
 	horloge += dt
 	for o in obstacles:
 		var va_et_vient: float = o["amplitude"] * sin(horloge * R.OBSTACLES_VITESSE + o["phase"])
-		o["noeud"].position = o["base"] + o["axe"] * va_et_vient
+		match o["sorte"]:
+			"sauteur":
+				# Il rebondit sur place : on passe dessous quand il est en l'air.
+				o["noeud"].position = o["base"] + Vector3.UP * absf(va_et_vient)
+			"rouleur":
+				# Il fait des allers-retours le long de la route, toujours sur la même voie.
+				var r := repere(o["depart"] + va_et_vient)
+				o["noeud"].position = r.origin + r.basis.x * o["voie"] + r.basis.y * 1.3
+				o["distance"] = fposmod(o["depart"] + va_et_vient, longueur)
+			_:
+				o["noeud"].position = o["base"] + o["axe"] * va_et_vient
+				o["voie"] = o["voie_de_base"] + (va_et_vient if o["en_travers"] else 0.0)
 		o["noeud"].rotate_y(dt)
-		o["voie"] = o["voie_de_base"] + (va_et_vient if o["en_travers"] else 0.0)
+	_faire_des_eclairs(dt)
 	for g in graines:
 		g["noeud"].rotate_y(dt * 3.0)
 	for a in animes:
@@ -122,6 +152,23 @@ func _process(dt: float) -> void:
 			a["angle"] += a["vitesse"] * dt
 			noeud.position = a["centre"] + Vector3(cos(a["angle"]), 0.08 * sin(a["angle"] * 3.0), sin(a["angle"])) * a["rayon"]
 			noeud.rotation.y = -a["angle"]
+
+
+# L'orage : de temps en temps, un éclair illumine tout pendant un instant.
+func _faire_des_eclairs(dt: float) -> void:
+	if not temps_du_jour.get("eclairs", false) or air == null:
+		return
+	prochain_eclair -= dt
+	if prochain_eclair <= 0.0:
+		prochain_eclair = randf_range(Meteo.ECLAIRS_TOUTES_LES[0], Meteo.ECLAIRS_TOUTES_LES[1])
+		eclair = 0.28
+	var avant := eclair
+	eclair = maxf(0.0, eclair - dt)
+	if avant > 0.0 or eclair > 0.0:
+		# Deux flashs très courts, comme un vrai éclair.
+		var flash := 1.0 if (eclair > 0.2 or (eclair > 0.04 and eclair < 0.12)) else 0.0
+		air.ambient_light_energy = ambiance["lumiere"][1] * temps_du_jour.get("lumiere", 1.0) * (1.0 + 2.5 * flash)
+		air.background_energy_multiplier = 1.0 + 3.0 * flash
 
 
 # Donne la position et l'orientation de la route à une distance du départ.
@@ -191,11 +238,14 @@ func _route() -> void:
 			_carre(murs, oa, ob, ob + dalle, oa + dalle, a.basis.x * cote, beton)
 
 	var bitume := StandardMaterial3D.new()
-	bitume.albedo_texture = _texture("route-" + str(ambiance["route"]), "route", ambiance["route"] + ambiance["lignes"], 0.3)
+	bitume.albedo_texture = _texture("route-" + str(ambiance["route"]) + str(ambiance["barrieres"]), "route", ambiance["route"] + ambiance["lignes"] + ambiance["barrieres"], 0.06)
 	bitume.vertex_color_use_as_albedo = true
 	bitume.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	bitume.cull_mode = BaseMaterial3D.CULL_DISABLED
 	bitume.roughness = 0.9
+	if temps_du_jour.get("mouille", false):
+		bitume.roughness = 0.18  # la route mouillée brille
+		bitume.metallic = 0.35
 	_poser(route.commit(), "route", bitume)
 	var peinture := StandardMaterial3D.new()
 	peinture.vertex_color_use_as_albedo = true
@@ -207,6 +257,49 @@ func _route() -> void:
 		trompe_l_oeil.material_override = peinture
 		trompe_l_oeil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(trompe_l_oeil)
+
+
+# Les bas-côtés : une bande de terre de chaque côté de la route, là où elle est au sol.
+# Elle adoucit le passage de la route à l'herbe.
+func _bas_cotes() -> void:
+	if ambiance["sol"].is_empty() or not ambiance["sol_dessine"]:
+		return
+	var bande := SurfaceTool.new()
+	bande.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var troncons := int(ceil(longueur / 2.0))
+	var pres := largeur / 2.0 + 0.4
+	var loin := pres + 3.6
+	var rien := true
+	for i in troncons:
+		var da := i * longueur / troncons
+		var db := (i + 1) * longueur / troncons
+		var a := repere(da)
+		var b := repere(db)
+		if a.origin.y > 0.9 or b.origin.y > 0.9:
+			continue  # la route est en l'air : pas de bas-côté
+		for cote: float in [-1.0, 1.0]:
+			var pa := a.origin + a.basis.x * pres * cote + Vector3.DOWN * 0.05
+			var pb := b.origin + b.basis.x * pres * cote + Vector3.DOWN * 0.05
+			if _sur_un_raccourci((pa + pb) / 2.0) > 0:
+				continue
+			var oa := a.origin + a.basis.x * loin * cote
+			var ob := b.origin + b.basis.x * loin * cote
+			oa.y = -0.27
+			ob.y = -0.27
+			_carre(bande, pa, pb, ob, oa, Vector3.UP, Color.WHITE,
+				Vector2(0, da / 4.0), Vector2(0, db / 4.0), Vector2(1, db / 4.0), Vector2(1, da / 4.0))
+			rien = false
+	if rien:
+		return
+	var terre: Color = Color(ambiance["bas_cote"]) if ambiance["bas_cote"] != "" else Color(ambiance["sol"][0]).lerp(Color("#8a6b45"), 0.65)
+	var matiere := _matiere_texture("bas-cote-" + terre.to_html(), "bruit", [terre.darkened(0.15).to_html(), terre.lightened(0.12).to_html()], 0.2)
+	matiere.cull_mode = BaseMaterial3D.CULL_DISABLED
+	matiere.roughness = 1.0
+	var m := MeshInstance3D.new()
+	m.mesh = bande.commit()
+	m.material_override = matiere
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(m)
 
 
 func _carre(outil: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normale: Vector3, couleur: Color,
@@ -420,25 +513,43 @@ func _matiere(couleur: String) -> StandardMaterial3D:
 func _texture(cle: String, sorte: String, couleurs: Array, grain := 0.1) -> ImageTexture:
 	if textures.has(cle):
 		return textures[cle]
-	var cote := 128
+	# La route et l'herbe sont vues de près : elles sont dessinées plus finement.
+	var cote := 256 if sorte in ["route", "herbe"] else 128
 	var bruit := FastNoiseLite.new()
 	bruit.seed = cle.hash()
-	bruit.frequency = grain
+	bruit.frequency = grain * 128.0 / cote
+	bruit.fractal_octaves = 4
 	var taches: Image = bruit.get_seamless_image(cote, cote)
+	var fin := FastNoiseLite.new()  # un deuxième bruit, tout fin : les petits grains
+	fin.seed = cle.hash() + 1
+	fin.noise_type = FastNoiseLite.TYPE_VALUE
+	fin.frequency = 0.9
+	var grains: Image = fin.get_seamless_image(cote, cote)
 	var teintes: Array = couleurs.map(func(c): return Color(c))
 	var image := Image.create(cote, cote, false, Image.FORMAT_RGB8)
 	for y in cote:
 		for x in cote:
 			var g := taches.get_pixel(x, y).r
+			var p := grains.get_pixel(x, y).r
 			var couleur := Color.WHITE
 			match sorte:
 				"route":
-					# Deux bandes de bitume, les lignes des bords et les pointillés du milieu.
-					couleur = teintes[y >> 6].darkened(0.25 * g)
-					if (x >= 4 and x < 8) or (x >= 120 and x < 124):
-						couleur = teintes[2]
-					elif x >= 62 and x < 66 and y < 64:
-						couleur = teintes[3]
+					# Le bitume avec ses grains, les traces de pneus, les vibreurs sur les bords,
+					# les lignes blanches et les pointillés du milieu.
+					var u := x / 255.0
+					couleur = teintes[0].lerp(teintes[1], g).darkened(0.16 * p)
+					var pneus := exp(-pow((absf(u - 0.5) - 0.2) / 0.07, 2.0))
+					couleur = couleur.darkened(0.14 * pneus)
+					if x < 13 or x >= 243:
+						couleur = teintes[4 + ((y >> 5) & 1)].darkened(0.1 * p)
+					elif (x >= 15 and x < 20) or (x >= 236 and x < 241):
+						couleur = teintes[2].darkened(0.08 * p)
+					elif x >= 125 and x < 131 and y < 128:
+						couleur = teintes[3].darkened(0.08 * p)
+				"herbe":
+					# De grandes taches claires et foncées, et plein de petits brins.
+					couleur = teintes[0].lerp(teintes[1], g)
+					couleur = couleur.darkened(0.22 * p) if p < 0.5 else couleur.lightened(0.1 * (p - 0.5))
 				"bois":
 					couleur = Color("#c58b4e").darkened(0.2 * g)
 					if y % 32 < 3 or x < 3 or x > 124:
@@ -446,9 +557,7 @@ func _texture(cle: String, sorte: String, couleurs: Array, grain := 0.1) -> Imag
 				"damier":
 					couleur = teintes[((x >> 6) + (y >> 6)) % 2]
 				_:
-					couleur = teintes[0].lerp(teintes[1], g)
-					if (x * 7 + y * 13) % 29 == 0:
-						couleur = couleur.lightened(0.12)  # des petits points plus clairs
+					couleur = teintes[0].lerp(teintes[1], g).darkened(0.1 * p)
 			image.set_pixel(x, y, couleur)
 	image.generate_mipmaps()
 	textures[cle] = ImageTexture.create_from_image(image)
@@ -622,11 +731,21 @@ func _obstacles(def: Dictionary, aerien: bool, decorateur: RefCounted, decor: St
 				ou = autre + 0.045
 		var r := repere(ou * longueur)
 		var base := r.origin + r.basis.y * 1.3
-		if numero % 2 == 0:
-			for voie in [-largeur * 0.24, largeur * 0.28]:
-				_obstacle(decorateur, decor, base + r.basis.x * voie, r.basis.x, 0.0, ou * longueur, voie, true)
-		else:
-			_obstacle(decorateur, decor, base, r.basis.x, largeur / 2.0 - 2.4, ou * longueur, 0.0, true)
+		# Quatre sortes d'obstacles, chacune à son tour : deux qui ne bougent pas, un qui traverse
+		# la route, deux qui rebondissent, un qui roule le long de la route.
+		match numero % 4:
+			0:
+				for voie in [-largeur * 0.24, largeur * 0.28]:
+					_obstacle(decorateur, decor, base + r.basis.x * voie, r.basis.x, 0.0, ou * longueur, voie, true)
+			1:
+				_obstacle(decorateur, decor, base, r.basis.x, largeur / 2.0 - 2.4, ou * longueur, 0.0, true)
+			2:
+				for voie in [-largeur * 0.24, largeur * 0.28]:
+					_obstacle(decorateur, decor, base + r.basis.x * voie, Vector3.UP, R.OBSTACLES_SAUT, ou * longueur, voie, false, "sauteur")
+					obstacles[-1]["phase"] = 0.0 if voie < 0.0 else PI / 2.0  # jamais en bas tous les deux
+			3:
+				var voie: float = largeur * (0.22 if numero % 8 == 3 else -0.22)
+				_obstacle(decorateur, decor, base + r.basis.x * voie, r.basis.x, R.OBSTACLES_ROULE, ou * longueur, voie, false, "rouleur")
 		numero += 1
 	# Un obstacle qui va et vient au milieu de chaque raccourci : il faut le mériter !
 	for raccourci in raccourcis:
@@ -636,62 +755,127 @@ func _obstacles(def: Dictionary, aerien: bool, decorateur: RefCounted, decor: St
 		_obstacle(decorateur, decor, milieu.origin + Vector3.UP * 1.3, milieu.basis.x, LARGEUR_RACCOURCI / 2.0 - 1.9, 0.0, 999.0, false)
 
 
-func _obstacle(decorateur: RefCounted, decor: String, base: Vector3, axe: Vector3, amplitude: float, distance: float, voie: float, en_travers: bool) -> void:
+# sorte : "" = il ne bouge pas, ou il va et vient le long de « axe ». "sauteur" = il rebondit.
+# "rouleur" = il va et vient le long de la route.
+func _obstacle(decorateur: RefCounted, decor: String, base: Vector3, axe: Vector3, amplitude: float, distance: float, voie: float, en_travers: bool, sorte := "") -> void:
 	var noeud: Node3D = decorateur.obstacle(decor)
 	noeud.position = base
 	add_child(noeud)
 	obstacles.append({"noeud": noeud, "base": base, "axe": axe, "amplitude": amplitude, "phase": obstacles.size() * 1.9,
-		"distance": distance, "voie_de_base": voie, "voie": voie, "en_travers": en_travers})
+		"distance": distance, "depart": distance, "voie_de_base": voie, "voie": voie, "en_travers": en_travers, "sorte": sorte})
 
 
 # ── Le décor ─────────────────────────────────────────────────
 
+# Le ciel, le soleil, le brouillard : ceux du décor, changés par la météo.
 func _ciel_et_lumiere() -> void:
+	var couleurs: Array = temps_du_jour.get("ciel", ambiance["ciel"])
+	var force: float = ambiance["soleil"] * temps_du_jour.get("soleil", 1.0)
 	var ciel := Sky.new()
 	var bleu := ProceduralSkyMaterial.new()
-	bleu.sky_top_color = Color(ambiance["ciel"][0])
-	bleu.sky_horizon_color = Color(ambiance["ciel"][1])
-	bleu.ground_horizon_color = Color(ambiance["ciel"][1])
-	bleu.ground_bottom_color = Color(ambiance["ciel"][0] if ambiance["sol"].is_empty() else ambiance["sol"][0])
-	bleu.sun_angle_max = 0.0 if ambiance["soleil"] <= 0.0 else 30.0
+	bleu.sky_top_color = Color(couleurs[0])
+	bleu.sky_horizon_color = Color(couleurs[1])
+	bleu.sky_curve = 0.1
+	bleu.ground_horizon_color = Color(couleurs[1])
+	bleu.ground_bottom_color = Color(couleurs[0] if ambiance["sol"].is_empty() else ambiance["sol"][0])
+	bleu.sun_angle_max = 0.0 if force <= 0.0 else 30.0
 	ciel.sky_material = bleu
-	var air := Environment.new()
+	air = Environment.new()
 	air.background_mode = Environment.BG_SKY
 	air.sky = ciel
 	air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	air.ambient_light_color = Color(ambiance["lumiere"][0])
-	air.ambient_light_energy = ambiance["lumiere"][1]
+	air.ambient_light_energy = ambiance["lumiere"][1] * temps_du_jour.get("lumiere", 1.0)
 	air.ambient_light_sky_contribution = 0.0
-	if ambiance["brume"][1] > 0.0:
+	# Un halo autour de ce qui brille : les cristaux, les flammes des turbos, les étincelles.
+	air.glow_enabled = true
+	air.glow_intensity = 0.45
+	air.glow_bloom = 0.04
+	air.glow_hdr_threshold = 1.0
+	# Le brouillard : celui de la météo, sinon celui du décor. Dehors, il y a toujours un peu de
+	# brume au loin, de la couleur de l'horizon : c'est elle qui donne de la profondeur.
+	var brume: Array = temps_du_jour.get("brume", ambiance["brume"])
+	var epaisseur: float = maxf(brume[1], ambiance["brume"][1])
+	var teinte := Color(brume[0])
+	if epaisseur <= 0.0 and ambiance["relief"] > 0.0:
+		epaisseur = 0.00045
+		teinte = Color(couleurs[1])
+	if epaisseur > 0.0:
 		air.fog_enabled = true
-		air.fog_light_color = Color(ambiance["brume"][0])
-		air.fog_density = ambiance["brume"][1]
+		air.fog_light_color = teinte
+		air.fog_density = epaisseur
 		air.fog_sky_affect = 0.3
 	var monde := WorldEnvironment.new()
 	monde.environment = air
 	add_child(monde)
 
-	var soleil := DirectionalLight3D.new()
-	soleil.rotation_degrees = Vector3(-55, 35, 0)
+	soleil = DirectionalLight3D.new()
+	soleil.rotation_degrees = Vector3(-temps_du_jour.get("hauteur", 52.0), 35, 0)
 	soleil.shadow_enabled = true
-	soleil.light_energy = ambiance["soleil"]
-	soleil.visible = ambiance["soleil"] > 0.0
-	soleil.directional_shadow_max_distance = 120.0
+	soleil.light_color = Color(temps_du_jour.get("teinte", "#fff4dc"))
+	soleil.light_energy = force
+	soleil.visible = force > 0.0
+	soleil.directional_shadow_max_distance = 130.0
+	soleil.shadow_blur = 1.4
 	add_child(soleil)
 
 
 func _sol() -> void:
 	if ambiance["sol"].is_empty():
 		return  # le vide : un kart qui tombe est reposé sur la piste
-	var pre := PlaneMesh.new()
-	pre.size = Vector2(2000, 2000)
-	pre.subdivide_width = 100  # découpé en petits carrés, sinon le brouillard le recouvre d'un coup
-	pre.subdivide_depth = 100
 	if ambiance["sol_dessine"]:
-		_objet(pre, _matiere_texture("sol-" + str(ambiance["sol"]), "bruit", ambiance["sol"], ambiance["sol_grain"], Vector3(250, 250, 1)), Vector3(0, -0.3, 0))
+		_terrain()
 	var forme := BoxShape3D.new()
 	forme.size = Vector3(2000, 1, 2000)
 	_solide(forme, Transform3D(Basis.IDENTITY, Vector3(0, -0.8, 0)), "herbe")
+
+
+# Le terrain : une grande grille. Autour du circuit il est plat (c'est là qu'on roule et qu'on pose
+# le décor). Plus loin, il se soulève en collines : leur hauteur se règle avec "relief" dans decor.gd.
+# Chaque point a aussi une teinte un peu plus claire ou plus foncée, pour que le sol ne soit pas uni.
+func _terrain() -> void:
+	var teintes := FastNoiseLite.new()
+	teintes.seed = 12
+	teintes.frequency = 0.012
+	var cases := 110
+	var pas := 22.0
+	var coin := Vector3(zone.get_center().x, 0, zone.get_center().y) - Vector3(cases, 0, cases) * pas / 2.0
+	var grille := SurfaceTool.new()
+	grille.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in cases + 1:
+		for i in cases + 1:
+			var p := coin + Vector3(i, 0, j) * pas
+			p.y = hauteur_du_sol(p.x, p.z)
+			var clair := 0.62 + 0.36 * (teintes.get_noise_2d(p.x, p.z) * 0.5 + 0.5)
+			grille.set_color(Color(clair, clair, clair))
+			grille.set_uv(Vector2(p.x, p.z) / 9.0)
+			grille.add_vertex(p)
+	for j in cases:
+		for i in cases:
+			var a := j * (cases + 1) + i
+			for sommet in [a, a + 1, a + cases + 2, a, a + cases + 2, a + cases + 1]:
+				grille.add_index(sommet)
+	grille.generate_normals()
+	var herbe := _matiere_texture("sol-" + str(ambiance["sol"]), "herbe", ambiance["sol"], ambiance["sol_grain"])
+	herbe.vertex_color_use_as_albedo = true
+	herbe.roughness = 1.0
+	var m := MeshInstance3D.new()
+	m.mesh = grille.commit()
+	m.material_override = herbe
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(m)
+
+
+# La hauteur du sol à un endroit : -0.3 autour du circuit, plus haut dans les collines.
+func hauteur_du_sol(x: float, z: float) -> float:
+	if bosses == null:
+		bosses = FastNoiseLite.new()
+		bosses.seed = 11
+		bosses.frequency = 0.0035
+	# À quelle distance du circuit est-on ? (0 = dans la zone du circuit)
+	var dehors := Vector2(maxf(0.0, maxf(zone.position.x - x, x - zone.end.x)), maxf(0.0, maxf(zone.position.y - z, z - zone.end.y))).length()
+	var monte := smoothstep(15.0, 330.0, dehors)
+	return -0.3 + ambiance["relief"] * monte * (14.0 + 62.0 * (bosses.get_noise_2d(x, z) * 0.5 + 0.5))
 
 
 # Les tribunes près du départ, avec des fruits qui regardent la course.

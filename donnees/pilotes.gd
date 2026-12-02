@@ -3,7 +3,7 @@
 #  Chaque pilote est un fruit avec son kart.
 #
 #    nom           le nom affiché dans le jeu
-#    forme         "ronde", "longue", "pointue", "poire" ou "grappe"
+#    forme         "ronde", "longue", "pointue", "poire", "grappe" ou "dragon"
 #    motif         "uni", "rayures" ou "points" : le dessin sur la peau du fruit
 #    taille        1 = normal, 1.3 = gros, 0.8 = petit
 #    couleur       la couleur du fruit
@@ -22,7 +22,12 @@
 #    coupe         le nom d'une coupe (voir donnees/coupes.gd) : ce pilote est le cadeau de
 #                  cette coupe, on ne peut le choisir qu'après l'avoir gagnée
 #
-#  Astuce : un bon pilote n'a pas 5 partout. Ici le total fait 9 pour tout le monde.
+#    prix          son prix au magasin, en graines : ce pilote ne se choisit qu'après l'avoir acheté
+#    texte         ce que le magasin dit de lui
+#    trainee       true = il laisse des étincelles derrière lui quand il roule
+#
+#  Astuce : un bon pilote n'a pas 5 partout. Ici le total fait 9 pour tout le monde
+#  (et 10 pour Draco, le pilote légendaire du magasin).
 # ─────────────────────────────────────────────────────────────
 extends RefCounted
 
@@ -40,4 +45,6 @@ const PILOTES := [
 	{"nom": "Mimi", "forme": "ronde", "motif": "uni", "taille": 0.75, "couleur": "#3f51b5", "kart": "#ffca28", "vitesse": 1, "acceleration": 4, "maniabilite": 4, "modele": "", "modele_taille": 1.0, "modele_rotation": 0},
 	{"nom": "Kiko", "forme": "ronde", "motif": "points", "taille": 0.9, "couleur": "#8d6e3f", "kart": "#7cb342", "vitesse": 3, "acceleration": 2, "maniabilite": 4, "modele": "", "modele_taille": 1.0, "modele_rotation": 0},
 	{"nom": "Melon", "forme": "ronde", "motif": "rayures", "taille": 1.15, "couleur": "#cddc6b", "kart": "#ff7043", "vitesse": 3, "acceleration": 3, "maniabilite": 3, "modele": "", "modele_taille": 1.0, "modele_rotation": 0, "coupe": "Coupe Cerise"},
+	{"nom": "Draco", "forme": "dragon", "motif": "uni", "taille": 1.05, "couleur": "#e91e8c", "kart": "#212121", "vitesse": 4, "acceleration": 3, "maniabilite": 3, "modele": "", "modele_taille": 1.0, "modele_rotation": 0,
+		"prix": 3000, "trainee": true, "texte": "Le fruit du dragon ! Un pilote légendaire, avec ses cornes, ses ailes et sa traînée d'étincelles. Il est un peu plus fort que les autres."},
 ]

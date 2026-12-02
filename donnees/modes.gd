@@ -13,6 +13,7 @@
 extends RefCounted
 
 const EPREUVES := [
+	{"cle": "histoire", "nom": "Histoire", "texte": "Une course par chapitre, puis un duel contre le boss du circuit !", "avions": false, "seul": true},
 	{"cle": "course", "nom": "Course", "texte": "Le premier arrivé gagne.", "avions": true, "seul": false},
 	{"cle": "coupe", "nom": "Coupe", "texte": "Trois courses à la suite, on additionne les points. Le podium gagne un trophée !", "avions": true, "seul": false},
 	{"cle": "elimination", "nom": "Élimination", "texte": "À la fin de chaque tour, le dernier est éliminé. Le dernier en piste gagne.", "avions": true, "seul": false},

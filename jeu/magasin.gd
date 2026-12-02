@@ -1,5 +1,5 @@
 # Le magasin : on gagne des graines en course, et on les dépense pour acheter
-# des voitures et des avions. Le porte-monnaie et le garage sont gardés sur l'appareil,
+# des voitures, des avions et un pilote légendaire. Le porte-monnaie et le garage sont gardés sur l'appareil,
 # dans le même fichier que les défis.
 extends RefCounted
 
@@ -36,6 +36,28 @@ static func possede(numero: int, avion: bool) -> bool:
 		return true
 	var garage = Defi._lire().get("garage", [])
 	return garage is Array and garage.has(_etiquette(numero, avion))
+
+
+# Ce pilote est-il à nous ? Oui, sauf s'il s'achète au magasin et qu'on ne l'a pas encore acheté.
+static func possede_pilote(pilote: Dictionary) -> bool:
+	if int(pilote.get("prix", 0)) <= 0:
+		return true
+	var garage = Defi._lire().get("garage", [])
+	return garage is Array and garage.has("pilote:" + str(pilote["nom"]))
+
+
+# Achète un pilote si on a assez de graines. Répond true si c'est fait.
+static func acheter_pilote(pilote: Dictionary) -> bool:
+	var tout: Dictionary = Defi._lire()
+	var cout := int(pilote.get("prix", 0))
+	if possede_pilote(pilote) or int(tout.get("graines", 0)) < cout:
+		return false
+	tout["graines"] = int(tout.get("graines", 0)) - cout
+	var a_nous: Array = tout.get("garage", []) if tout.get("garage") is Array else []
+	a_nous.append("pilote:" + str(pilote["nom"]))
+	tout["garage"] = a_nous
+	Defi._ecrire(tout)
+	return true
 
 
 # Les numéros de tous les véhicules qu'on possède, dans l'ordre.

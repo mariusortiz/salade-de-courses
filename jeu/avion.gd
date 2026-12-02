@@ -17,6 +17,9 @@ func _fabriquer(vehicule: Dictionary) -> void:
 	visuel.add_child(modele)
 	add_child(visuel)
 	_creer_la_bulle()
+	_creer_les_flammes(Vector3(0.5, 1.0, 2.4))
+	if pilote.get("trainee", false):
+		_creer_la_trainee(Vector3(0, 1.0, 2.4))
 	au_sol = true  # pour que les bonus marchent comme sur un kart
 	cote = randf_range(-2.5, 2.5)
 	etage = randf_range(-2.5, 2.5)
@@ -58,6 +61,7 @@ func _avancer(dt: float) -> void:
 	if en_vrille:
 		volant = 0.0
 		montee = 0.0
+	_gerer_le_boost(dt, en_vrille)
 	turbo = maxf(0.0, turbo - dt)
 
 	# La vitesse : l'avion avance tout seul. Le bouton du dérapage sert de frein.
@@ -129,6 +133,7 @@ func _traverser_les_anneaux(avant: Vector3) -> void:
 		var croisement := avant.lerp(ou, derriere / (derriere - passe))
 		if croisement.distance_to(centre) < piste.RAYON_ANNEAU + 0.5:
 			prochain += 1
+			remplir(R.BOOST_ANNEAU)
 			if anneau["turbo"]:
 				turbo = R.TURBO_DUREE
 		else:
@@ -149,6 +154,7 @@ func _dessiner(dt: float) -> void:
 	var base := Basis.from_euler(Vector3(tangage, cap, -roulis + vrille))
 	visuel.global_transform = Transform3D(base, ou - base.y * 0.9)
 	bulle.visible = bouclier > 0.0
+	_animer_les_flammes()
 	for helice in modele.get_meta("helices", []):
 		helice.rotate_z(dt * (10.0 + vitesse))
 

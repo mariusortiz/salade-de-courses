@@ -11,6 +11,8 @@ const Coupes = preload("res://donnees/coupes.gd")
 
 const RAYON := 0.9
 
+var rayon_touche := 1.7   # à quelle distance un pépin touche ce kart
+
 var pilote: Dictionary
 var piste: Node3D
 var humain := false
@@ -21,6 +23,7 @@ var bouton_derapage := false
 var bouton_saut := false
 var bouton_tir := false
 var bouton_objet := false
+var bouton_boost := false
 
 var vmax := 30.0
 var acceleration := 20.0
@@ -31,6 +34,12 @@ var visuel: Node3D
 var cap := 0.0            # direction du kart, en radians
 var vitesse := 0.0
 var turbo := 0.0
+var reserve := 0.0        # la jauge de boost : 0 = vide, 1 = pleine
+var booste := false       # true = on est en train de vider la jauge
+var vol := 0.0            # depuis combien de secondes on est en l'air
+var flammes: Array = []   # les flammes du pot d'échappement, pendant un turbo
+var trainee: CPUParticles3D  # les étincelles d'un pilote légendaire
+var fumee: CPUParticles3D    # la fumée des pneus, quand on dérape
 var au_sol := false
 var normale := Vector3.UP # l'inclinaison du sol sous le kart
 var penche := 0.0
@@ -115,11 +124,15 @@ func _fabriquer(vehicule: Dictionary) -> void:
 	add_child(boule)
 
 	visuel = Node3D.new()
-	modele = Fruit.creer(pilote, vehicule)
+	modele = _apparence(vehicule)
 	visuel.add_child(modele)
 	add_child(visuel)
 
 	_creer_la_bulle()
+	_creer_les_flammes(Vector3(0.42, 0.5, 1.55))
+	if pilote.get("trainee", false):
+		_creer_la_trainee(Vector3(0, 0.5, 1.5))
+	_creer_la_fumee()
 
 	# Les étincelles du dérapage, sous les roues arrière.
 	lueur.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -134,6 +147,103 @@ func _fabriquer(vehicule: Dictionary) -> void:
 		m.visible = false
 		visuel.add_child(m)
 		etincelles.append(m)
+
+
+# Le fruit dans son véhicule. Un boss a une autre apparence (voir boss.gd).
+func _apparence(vehicule: Dictionary) -> Node3D:
+	return Fruit.creer(pilote, vehicule)
+
+
+# Deux flammes à l'arrière, qu'on ne voit que pendant un turbo.
+func _creer_les_flammes(ou: Vector3) -> void:
+	var feu := StandardMaterial3D.new()
+	feu.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	feu.albedo_color = Color(R.COULEUR_BOOST[1])
+	var coeur := StandardMaterial3D.new()
+	coeur.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	coeur.albedo_color = Color(R.COULEUR_BOOST[0])
+	var forme := CylinderMesh.new()
+	forme.top_radius = 0.17
+	forme.bottom_radius = 0.0
+	forme.height = 0.85
+	forme.radial_segments = 8
+	for x: float in [-ou.x, ou.x]:
+		var flamme := Node3D.new()
+		flamme.position = Vector3(x, ou.y, ou.z)
+		flamme.rotation.x = -PI / 2.0  # la pointe vers l'arrière
+		flamme.visible = false
+		visuel.add_child(flamme)
+		for couche in [[feu, 1.0], [coeur, 0.55]]:
+			var m := MeshInstance3D.new()
+			m.mesh = forme
+			m.material_override = couche[0]
+			m.scale = Vector3.ONE * couche[1]
+			m.position.y = -0.42 * couche[1]
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			flamme.add_child(m)
+		flammes.append(flamme)
+
+
+# La fumée des pneus : de petits nuages blancs derrière le kart, quand il dérape ou qu'il part en tête-à-queue.
+func _creer_la_fumee() -> void:
+	var blanc := StandardMaterial3D.new()
+	blanc.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	blanc.albedo_color = Color(1, 1, 1, 0.45)
+	blanc.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var nuage := SphereMesh.new()
+	nuage.radius = 0.3
+	nuage.height = 0.6
+	nuage.radial_segments = 8
+	nuage.rings = 4
+	nuage.material = blanc
+	fumee = CPUParticles3D.new()
+	fumee.mesh = nuage
+	fumee.amount = 16
+	fumee.lifetime = 0.6
+	fumee.local_coords = false
+	fumee.direction = Vector3.UP
+	fumee.spread = 50.0
+	fumee.initial_velocity_min = 0.8
+	fumee.initial_velocity_max = 2.2
+	fumee.gravity = Vector3(0, 1.5, 0)
+	fumee.scale_amount_min = 0.5
+	fumee.scale_amount_max = 1.4
+	fumee.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	fumee.emission_box_extents = Vector3(0.8, 0.1, 0.2)
+	fumee.position = Vector3(0, 0.25, 1.1)
+	fumee.emitting = false
+	fumee.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	visuel.add_child(fumee)
+
+
+# La traînée d'étincelles d'un pilote légendaire.
+func _creer_la_trainee(ou: Vector3) -> void:
+	var dore := StandardMaterial3D.new()
+	dore.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dore.albedo_color = Color("#ffe082")
+	var grain := SphereMesh.new()
+	grain.radius = 0.09
+	grain.height = 0.18
+	grain.radial_segments = 6
+	grain.rings = 3
+	grain.material = dore
+	trainee = CPUParticles3D.new()
+	trainee.mesh = grain
+	trainee.amount = 40
+	trainee.lifetime = 0.9
+	trainee.local_coords = false  # les étincelles restent là où elles sont nées
+	trainee.direction = Vector3.UP
+	trainee.spread = 60.0
+	trainee.initial_velocity_min = 0.5
+	trainee.initial_velocity_max = 2.0
+	trainee.gravity = Vector3(0, -1.5, 0)
+	trainee.scale_amount_min = 0.4
+	trainee.scale_amount_max = 1.3
+	trainee.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	trainee.emission_sphere_radius = 0.5
+	trainee.position = ou
+	trainee.emitting = false
+	visuel.add_child(trainee)
 
 
 # La bulle du bouclier.
@@ -187,6 +297,7 @@ func devant() -> Vector3:
 # Le kart roule sur une cagette : il gagne une chose au hasard.
 func ramasser() -> void:
 	cagettes += 1
+	remplir(R.BOOST_CAGETTE)
 	var bonus: String = R.BONUS.pick_random()
 	if bonus == "pepins" or objet != "":
 		# Si on a déjà un objet en réserve, on gagne des pépins à la place.
@@ -197,6 +308,25 @@ func ramasser() -> void:
 		annonce = {"turbo": "Turbo !", "bouclier": "Bouclier !", "jus": "Jus !"}.get(bonus, bonus)
 	annonce_temps = 1.5
 	attente_ordi = randf_range(1.5, 5.0)
+
+
+# Ajoute du boost dans la jauge (1 = une jauge entière).
+func remplir(combien: float) -> void:
+	reserve = clampf(reserve + combien, 0.0, 1.0)
+
+
+# Le boost : tant qu'on tient le bouton et qu'il reste de la jauge, le kart est en turbo.
+func _gerer_le_boost(dt: float, bloque: bool) -> void:
+	# Un ordinateur attend d'avoir une bonne réserve, puis la vide d'un coup.
+	var envie := (booste or reserve >= 0.6) if auto else bouton_boost
+	var veut := actif and envie and not bloque
+	if booste:
+		booste = veut and reserve > 0.0
+	elif veut and reserve >= R.BOOST_MINIMUM:
+		booste = true
+	if booste:
+		reserve = maxf(0.0, reserve - dt / R.BOOST_DUREE)
+		turbo = maxf(turbo, 0.12)
 
 
 func _tirer() -> void:
@@ -351,7 +481,16 @@ func _avancer(dt: float) -> void:
 	for t in piste.turbos:
 		if au_sol and not sur_raccourci and absf(wrapf(position_piste - t, -piste.longueur / 2.0, piste.longueur / 2.0)) < 3.0:
 			turbo = R.TURBO_DUREE
+	_gerer_le_boost(dt, en_toupie)
 	turbo = maxf(0.0, turbo - dt)
+
+	# Le temps passé en l'air remplit la jauge de boost, quand on retombe.
+	if au_sol:
+		if vol > 0.35:
+			remplir(R.BOOST_VOL * minf(vol, 2.5))
+		vol = 0.0
+	elif actif:
+		vol += dt
 
 	# Le dérapage : on appuie sur le bouton en tournant, le kart se met en travers.
 	# Plus on tient longtemps, plus le turbo est fort quand on relâche.
@@ -370,6 +509,7 @@ func _avancer(dt: float) -> void:
 		derapage = 0.0
 	elif au_sol:
 		charge += dt
+		remplir(R.BOOST_DERAPAGE * dt)
 	if derapage != 0.0:
 		volant = derapage * 0.6 + volant * 0.5  # on tourne toujours du côté du dérapage
 	travers = lerpf(travers, derapage * 0.45, minf(1.0, dt * 8.0))
@@ -456,12 +596,23 @@ func _dessiner(dt: float) -> void:
 	var base := Basis(droite, normale, -avant).rotated(avant, -penche).rotated(normale, -travers + tete_a_queue)
 	visuel.global_transform = Transform3D(base, boule.global_position - normale * RAYON)
 	bulle.visible = bouclier > 0.0
+	_animer_les_flammes()
 
 	# Les roues tournent, et celles de devant suivent le volant.
 	for roue in modele.get_meta("roues", []):
 		roue.rotate_x(-vitesse * dt / 0.34)
 	for pivot in modele.get_meta("directrices", []):
 		pivot.rotation.y = lerpf(pivot.rotation.y, -volant_vu * 0.45, minf(1.0, dt * 10.0))
+
+
+func _animer_les_flammes() -> void:
+	if trainee != null:
+		trainee.emitting = absf(vitesse) > 4.0
+	if fumee != null:
+		fumee.emitting = au_sol and (derapage != 0.0 or toupie > 0.0)
+	for flamme in flammes:
+		flamme.visible = turbo > 0.0
+		flamme.scale = Vector3.ONE * (1.0 + 0.25 * sin(Time.get_ticks_msec() * 0.05 + flamme.position.x))
 
 
 # L'ordinateur vise un point un peu plus loin sur la piste.

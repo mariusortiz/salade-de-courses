@@ -388,6 +388,48 @@ static func _pilote(kart: Node3D, pilote: Dictionary, debout := false) -> void:
 			_ajouter(fruit, _boule(0.3), peau, Vector3(0, 0.15, -0.42))  # le grain qui porte le visage
 			visage = Vector3(0, 0.15, -0.68)
 			haut = 0.7
+		"dragon":
+			# Le fruit du dragon : rose et brillant, couvert d'écailles à pointe verte, avec deux cornes,
+			# deux petites ailes et une queue.
+			peau.metallic = 0.35
+			peau.roughness = 0.22
+			_ajouter(fruit, _boule(0.64), peau, Vector3.ZERO).scale = Vector3(1, 1.12, 1)
+			var pointe := _matiere(Color("#7cb342"))
+			var ecaille := CylinderMesh.new()
+			ecaille.top_radius = 0.0
+			ecaille.bottom_radius = 0.16
+			ecaille.height = 0.42
+			ecaille.radial_segments = 6
+			for etage in 3:
+				for i in 6:
+					var angle := i * TAU / 6.0 + etage * 0.5
+					if absf(wrapf(angle + PI / 2.0, -PI, PI)) < 0.75 and etage < 2:
+						continue  # pas d'écaille sur le visage
+					var direction := Vector3(cos(angle) * 0.9, -0.35 + etage * 0.45, sin(angle) * 0.9).normalized()
+					var e := _ajouter(fruit, ecaille, pointe if etage == 2 else peau, direction * 0.68 + Vector3(0, 0.12, 0))
+					e.basis = Basis(Quaternion(Vector3.UP, (direction + Vector3.UP * 0.9).normalized()))
+					e.scale = Vector3(1, 1, 0.45)
+					_ajouter(fruit, _boule(0.07), pointe, direction * 0.68 + Vector3(0, 0.33, 0) + direction * 0.1)
+			var or_ := _matiere(Color("#ffd54f"))
+			or_.metallic = 0.8
+			or_.roughness = 0.25
+			var corne := CylinderMesh.new()
+			corne.top_radius = 0.0
+			corne.bottom_radius = 0.1
+			corne.height = 0.45
+			for cote: float in [-1.0, 1.0]:
+				_ajouter(fruit, corne, or_, Vector3(cote * 0.3, 0.78, -0.2)).rotation_degrees = Vector3(-15, 0, -cote * 22)
+				# L'aile : trois doigts verts, et la toile entre eux.
+				var epaule := Vector3(cote * 0.5, 0.3, 0.3)
+				for d in 3:
+					_membre(fruit, epaule, epaule + Vector3(cote * (0.75 - d * 0.12), 0.55 - d * 0.42, 0.35 + d * 0.08), 0.035, pointe)
+				var toile := _ajouter(fruit, _boite(Vector3(0.62, 0.62, 0.02)), _matiere(Color("#aed581")), epaule + Vector3(cote * 0.36, 0.1, 0.34))
+				toile.rotation_degrees = Vector3(0, -cote * 25, -cote * 25)
+			_membre(fruit, Vector3(0, -0.35, 0.5), Vector3(0, -0.1, 1.0), 0.14, peau)  # la queue
+			_membre(fruit, Vector3(0, -0.1, 1.0), Vector3(0, 0.3, 1.25), 0.09, peau)
+			_ajouter(fruit, corne, pointe, Vector3(0, 0.5, 1.3)).rotation_degrees.x = 20
+			visage = Vector3(0, 0.12, -0.6)
+			haut = 0.72
 		"poire":
 			_ajouter(fruit, _boule(0.62), peau, Vector3(0, -0.1, 0))
 			_ajouter(fruit, _boule(0.42), peau, Vector3(0, 0.55, 0))
@@ -396,9 +438,10 @@ static func _pilote(kart: Node3D, pilote: Dictionary, debout := false) -> void:
 		_:
 			_ajouter(fruit, _boule(0.65), peau, Vector3.ZERO).scale = Vector3(1, 0.94, 1)
 
-	# La tige et la feuille.
-	_ajouter(fruit, _boite(Vector3(0.08, 0.3, 0.08)), _matiere(Color("#6d4c2f")), Vector3(0, haut + 0.1, 0))
-	_ajouter(fruit, _boule(0.2), _matiere(Color("#43a047")), Vector3(0.2, haut + 0.18, 0)).scale = Vector3(1.4, 0.3, 0.8)
+	# La tige et la feuille (le dragon a déjà ses cornes).
+	if pilote.get("forme", "ronde") != "dragon":
+		_ajouter(fruit, _boite(Vector3(0.08, 0.3, 0.08)), _matiere(Color("#6d4c2f")), Vector3(0, haut + 0.1, 0))
+		_ajouter(fruit, _boule(0.2), _matiere(Color("#43a047")), Vector3(0.2, haut + 0.18, 0)).scale = Vector3(1.4, 0.3, 0.8)
 
 	# Le visage : deux yeux, deux joues roses et un sourire.
 	var blanc := _matiere(Color.WHITE)
