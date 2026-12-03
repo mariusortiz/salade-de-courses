@@ -13,7 +13,7 @@ static var textures := {}  # les textures sont dessinées une seule fois, puis g
 
 var courbe := Curve3D.new()
 var longueur := 0.0
-var largeur := 12.0
+var largeur := 16.0
 var tours := 3
 var turbos: Array = []    # positions des turbos, en mètres depuis le départ
 const RAYON_ANNEAU := 6.0
@@ -45,7 +45,7 @@ var eclair := 0.0         # secondes d'éclair qui restent
 
 # aerien : true = le mode Avions, avec des anneaux à traverser au-dessus de la route.
 func construire(def: Dictionary, aerien := false) -> void:
-	largeur = def.get("largeur", 12.0)
+	largeur = def.get("largeur", 16.0)
 	tours = def.get("tours", 3)
 	var decor: String = def.get("decor", "campagne")
 	ambiance = Decor.ambiance(decor)
@@ -185,6 +185,22 @@ func repere(distance: float) -> Transform3D:
 
 # ── La route et les barrières ────────────────────────────────
 
+# La moitié de la largeur de la route à cet endroit, du côté demandé (-1 = à gauche, 1 = à droite).
+# Dans un virage très serré, le bord intérieur se rapproche du milieu : sinon il se replierait
+# sur lui-même et la barrière dépasserait sur la route.
+func _demi(distance: float, cote: float) -> float:
+	var demi := largeur / 2.0
+	# On regarde aussi un peu avant et un peu après, pour que le bord reste bien lisse.
+	for decalage: float in [-4.0, 0.0, 4.0]:
+		var avant_a := -repere(distance + decalage - 3.0).basis.z
+		var avant_b := -repere(distance + decalage + 3.0).basis.z
+		var angle := Vector2(avant_a.x, avant_a.z).angle_to(Vector2(avant_b.x, avant_b.z))
+		var interieur := 1.0 if angle > 0.0 else -1.0
+		if cote == interieur and absf(angle) > 0.01:
+			demi = minf(demi, maxf(6.0 / absf(angle) - 0.5, 2.5))
+	return demi
+
+
 func _route() -> void:
 	var route := SurfaceTool.new()
 	var murs := SurfaceTool.new()
@@ -195,7 +211,6 @@ func _route() -> void:
 	var des_faux := false
 
 	var troncons := int(ceil(longueur / 2.0))
-	var demi := largeur / 2.0
 	var h := Vector3.UP * R.HAUTEUR_BARRIERES
 	var dalle := Vector3.DOWN * 0.7
 	var beton := Color("#8d939e")
@@ -204,10 +219,10 @@ func _route() -> void:
 		var db := (i + 1) * longueur / troncons
 		var a := repere(da)
 		var b := repere(db)
-		var ag := a.origin - a.basis.x * demi
-		var ad := a.origin + a.basis.x * demi
-		var bg := b.origin - b.basis.x * demi
-		var bd := b.origin + b.basis.x * demi
+		var ag := a.origin - a.basis.x * _demi(da, -1.0)
+		var ad := a.origin + a.basis.x * _demi(da, 1.0)
+		var bg := b.origin - b.basis.x * _demi(db, -1.0)
+		var bd := b.origin + b.basis.x * _demi(db, 1.0)
 		# La texture de la route se répète tous les 8 mètres.
 		var lueur := Color.WHITE
 		if ambiance["arc_en_ciel"]:
@@ -218,8 +233,8 @@ func _route() -> void:
 		# Les barrières ont une épaisseur, et la route repose sur une dalle en béton.
 		var rouge_blanc := Color(ambiance["barrieres"][(i >> 1) & 1]) * lueur
 		for cote: float in [-1.0, 1.0]:
-			var pa := a.origin + a.basis.x * demi * cote
-			var pb := b.origin + b.basis.x * demi * cote
+			var pa := a.origin + a.basis.x * _demi(da, cote) * cote
+			var pb := b.origin + b.basis.x * _demi(db, cote) * cote
 			var oa := pa + a.basis.x * 0.4 * cote
 			var ob := pb + b.basis.x * 0.4 * cote
 			var passage := _sur_un_raccourci((pa + pb) / 2.0)
@@ -278,8 +293,8 @@ func _bas_cotes() -> void:
 		if a.origin.y > 0.9 or b.origin.y > 0.9:
 			continue  # la route est en l'air : pas de bas-côté
 		for cote: float in [-1.0, 1.0]:
-			var pa := a.origin + a.basis.x * pres * cote + Vector3.DOWN * 0.05
-			var pb := b.origin + b.basis.x * pres * cote + Vector3.DOWN * 0.05
+			var pa := a.origin + a.basis.x * (_demi(da, cote) + 0.4) * cote + Vector3.DOWN * 0.05
+			var pb := b.origin + b.basis.x * (_demi(db, cote) + 0.4) * cote + Vector3.DOWN * 0.05
 			if _sur_un_raccourci((pa + pb) / 2.0) > 0:
 				continue
 			var oa := a.origin + a.basis.x * loin * cote
@@ -735,12 +750,12 @@ func _obstacles(def: Dictionary, aerien: bool, decorateur: RefCounted, decor: St
 		# la route, deux qui rebondissent, un qui roule le long de la route.
 		match numero % 4:
 			0:
-				for voie in [-largeur * 0.24, largeur * 0.28]:
+				for voie in [-largeur * 0.3, largeur * 0.3]:
 					_obstacle(decorateur, decor, base + r.basis.x * voie, r.basis.x, 0.0, ou * longueur, voie, true)
 			1:
 				_obstacle(decorateur, decor, base, r.basis.x, largeur / 2.0 - 2.4, ou * longueur, 0.0, true)
 			2:
-				for voie in [-largeur * 0.24, largeur * 0.28]:
+				for voie in [-largeur * 0.3, largeur * 0.3]:
 					_obstacle(decorateur, decor, base + r.basis.x * voie, Vector3.UP, R.OBSTACLES_SAUT, ou * longueur, voie, false, "sauteur")
 					obstacles[-1]["phase"] = 0.0 if voie < 0.0 else PI / 2.0  # jamais en bas tous les deux
 			3:
