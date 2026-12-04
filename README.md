@@ -154,9 +154,11 @@ défi du jour (30 par étoile). Le bouton « Magasin » du menu ouvre deux rayon
 avions (kart, buggy, bolide, tracteur, cagette, et quatre deux-roues : moto, scooter, moto tout-terrain, moto de course). Au début, on a le kart, la moto et leurs avions ; les autres s'achètent. Les prix sont dans
 `donnees/vehicules.gd`, les gains dans `donnees/reglages.gd`.
 
-Le troisième rayon, « Pilotes », vend **Draco**, le fruit du dragon : un pilote légendaire, avec ses
-cornes, ses ailes et sa traînée d'étincelles. Il coûte 3 000 graines : il faut jouer longtemps, et
-battre les boss, pour se l'offrir. Les ordinateurs ne le prennent jamais. Son prix est dans
+Le troisième rayon, « Pilotes », vend quatre pilotes très chers, mythiques ou légendaires :
+**Lilicorne** le litchi licorne (2 000 graines), **Draco** le fruit du dragon (3 000), **Braise**
+l'orange phénix (4 000) et **Midas** la pomme d'or (5 000). Chacun laisse une traînée d'étincelles
+à ses couleurs et il est un peu plus fort que les autres. Il faut jouer longtemps, et battre les
+boss, pour se les offrir. Les ordinateurs ne les prennent jamais. Les prix sont dans
 `donnees/pilotes.gd` (ligne `prix`).
 
 Si le kart sort de la piste, il y est reposé au bout de deux secondes.

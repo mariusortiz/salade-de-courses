@@ -18,8 +18,8 @@ func _fabriquer(vehicule: Dictionary) -> void:
 	add_child(visuel)
 	_creer_la_bulle()
 	_creer_les_flammes(Vector3(0.5, 1.0, 2.4))
-	if pilote.get("trainee", false):
-		_creer_la_trainee(Vector3(0, 1.0, 2.4))
+	if pilote.has("trainee"):
+		_creer_la_trainee(Vector3(0, 1.0, 2.4), pilote["trainee"])
 	au_sol = true  # pour que les bonus marchent comme sur un kart
 	cote = randf_range(-2.5, 2.5)
 	etage = randf_range(-2.5, 2.5)

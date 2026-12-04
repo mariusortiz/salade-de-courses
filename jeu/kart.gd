@@ -130,8 +130,8 @@ func _fabriquer(vehicule: Dictionary) -> void:
 
 	_creer_la_bulle()
 	_creer_les_flammes(Vector3(0.42, 0.5, 1.55))
-	if pilote.get("trainee", false):
-		_creer_la_trainee(Vector3(0, 0.5, 1.5))
+	if pilote.has("trainee"):
+		_creer_la_trainee(Vector3(0, 0.5, 1.5), pilote["trainee"])
 	_creer_la_fumee()
 
 	# Les étincelles du dérapage, sous les roues arrière.
@@ -217,10 +217,11 @@ func _creer_la_fumee() -> void:
 
 
 # La traînée d'étincelles d'un pilote légendaire.
-func _creer_la_trainee(ou: Vector3) -> void:
+# couleurs : chaque étincelle prend une couleur au hasard dans cette liste.
+func _creer_la_trainee(ou: Vector3, couleurs: Array) -> void:
 	var dore := StandardMaterial3D.new()
 	dore.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dore.albedo_color = Color("#ffe082")
+	dore.vertex_color_use_as_albedo = true
 	var grain := SphereMesh.new()
 	grain.radius = 0.09
 	grain.height = 0.18
@@ -229,6 +230,10 @@ func _creer_la_trainee(ou: Vector3) -> void:
 	grain.material = dore
 	trainee = CPUParticles3D.new()
 	trainee.mesh = grain
+	var melange := Gradient.new()
+	melange.offsets = PackedFloat32Array(range(couleurs.size()).map(func(i): return i / maxf(couleurs.size() - 1.0, 1.0)))
+	melange.colors = PackedColorArray(couleurs.map(func(c): return Color(c)))
+	trainee.color_initial_ramp = melange
 	trainee.amount = 40
 	trainee.lifetime = 0.9
 	trainee.local_coords = false  # les étincelles restent là où elles sont nées

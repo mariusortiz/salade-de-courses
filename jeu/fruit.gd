@@ -526,6 +526,105 @@ static func _pilote(kart: Node3D, pilote: Dictionary, debout := false) -> void:
 			_ajouter(fruit, corne, pointe, Vector3(0, 0.5, 1.3)).rotation_degrees.x = 20
 			visage = Vector3(0, 0.12, -0.6)
 			haut = 0.72
+		"licorne":
+			# Le litchi licorne : nacré, avec une corne en or, deux oreilles et une crinière arc-en-ciel.
+			peau.metallic = 0.25
+			peau.roughness = 0.25
+			_ajouter(fruit, _boule(0.64), peau, Vector3.ZERO).scale = Vector3(1, 1.05, 1)
+			var or_corne := _brillant(Color("#ffd54f"))
+			for i in 5:
+				# La corne torsadée : des anneaux de plus en plus petits.
+				var anneau := CylinderMesh.new()
+				anneau.bottom_radius = 0.13 - i * 0.024
+				anneau.top_radius = 0.1 - i * 0.024
+				anneau.height = 0.15
+				_ajouter(fruit, anneau, or_corne, Vector3(0, 0.66 + i * 0.13, -0.3 - i * 0.045)).rotation_degrees.x = -19
+			var oreille := CylinderMesh.new()
+			oreille.top_radius = 0.0
+			oreille.bottom_radius = 0.12
+			oreille.height = 0.3
+			for cote: float in [-1.0, 1.0]:
+				_ajouter(fruit, oreille, peau, Vector3(cote * 0.33, 0.66, -0.08)).rotation_degrees.z = -cote * 24
+				_ajouter(fruit, oreille, _matiere(Color("#f48fb1")), Vector3(cote * 0.33, 0.65, -0.11)).scale = Vector3(0.55, 0.75, 0.55)
+			var arc := ["#ff5252", "#ffab40", "#ffd740", "#69f0ae", "#40c4ff", "#b388ff", "#ea80fc"]
+			for i in 7:
+				# La crinière : du haut de la tête jusqu'en bas du dos.
+				var angle := 0.25 + i * 0.3
+				_ajouter(fruit, _boule(0.2), _matiere(Color(arc[i])), Vector3(0, cos(angle) * 0.68, sin(angle) * 0.68)).scale = Vector3(1.25, 1, 1)
+			for i in 3:
+				# La queue : trois mèches qui retombent.
+				var meche := _matiere(Color(arc[i * 3]))
+				var x := (i - 1) * 0.16
+				_membre(fruit, Vector3(x * 0.5, -0.3, 0.55), Vector3(x, -0.05, 1.0), 0.09, meche)
+				_membre(fruit, Vector3(x, -0.05, 1.0), Vector3(x * 1.3, -0.4, 1.25), 0.07, meche)
+			haut = 0.7
+		"phenix":
+			# L'orange phénix : une crête de flammes, des ailes et une queue de feu.
+			peau.emission_enabled = true
+			peau.emission = Color("#ff3d00")
+			peau.emission_energy_multiplier = 0.25
+			_ajouter(fruit, _boule(0.64), peau, Vector3.ZERO)
+			var feux := [_flamme(Color("#ffea00")), _flamme(Color("#ff9100")), _flamme(Color("#ff3d00"))]
+			var langue := CylinderMesh.new()
+			langue.top_radius = 0.0
+			langue.bottom_radius = 0.13
+			langue.height = 0.5
+			for i in 3:
+				# La crête : trois flammes, la plus grande devant.
+				var f := _ajouter(fruit, langue, feux[i], Vector3(0, 0.82 - i * 0.07, -0.15 + i * 0.2))
+				f.rotation_degrees.x = 12 + i * 22
+				f.scale = Vector3.ONE * (1.0 - i * 0.18)
+			for cote: float in [-1.0, 1.0]:
+				# L'aile : cinq plumes en éventail, du rouge près du corps au jaune au bout.
+				var epaule := Vector3(cote * 0.52, 0.15, 0.2)
+				for p in 5:
+					var angle := -0.5 + p * 0.38
+					var bout := epaule + Vector3(cote * cos(angle) * 0.85, sin(angle) * 0.85, 0.3 + p * 0.05)
+					_membre(fruit, epaule, bout, 0.085, feux[2 - mini(p / 2, 2)])
+					_ajouter(fruit, _boule(0.09), feux[0], bout)
+			for i in 3:
+				# La queue : trois longues plumes qui remontent.
+				var x := (i - 1) * 0.28
+				var milieu := Vector3(x * 0.6, -0.1, 1.05)
+				var bout := Vector3(x, 0.5 if i == 1 else 0.35, 1.45)
+				_membre(fruit, Vector3(0, -0.3, 0.5), milieu, 0.1, feux[2])
+				_membre(fruit, milieu, bout, 0.08, feux[1])
+				_ajouter(fruit, _boule(0.14), feux[0], bout)
+			haut = 0.7
+		"couronne":
+			# La pomme d'or : tout en or, avec une couronne à rubis et deux ailes blanches.
+			peau.metallic = 0.45
+			peau.roughness = 0.2
+			peau.emission_enabled = true
+			peau.emission = Color("#ff8f00")
+			peau.emission_energy_multiplier = 0.25
+			_ajouter(fruit, _boule(0.65), peau, Vector3.ZERO).scale = Vector3(1, 0.94, 1)
+			var or_clair := _brillant(Color("#ffe57f"))
+			var cercle := CylinderMesh.new()
+			cercle.top_radius = 0.36
+			cercle.bottom_radius = 0.34
+			cercle.height = 0.14
+			_ajouter(fruit, cercle, or_clair, Vector3(0, 0.6, 0))
+			var pic := CylinderMesh.new()
+			pic.top_radius = 0.0
+			pic.bottom_radius = 0.09
+			pic.height = 0.26
+			pic.radial_segments = 4
+			var rubis := _brillant(Color("#e53935"))
+			var saphir := _brillant(Color("#29b6f6"))
+			for i in 6:
+				var angle := i * TAU / 6.0 + PI / 2.0
+				var tour := Vector3(cos(angle) * 0.32, 0.0, sin(angle) * 0.32)
+				_ajouter(fruit, pic, or_clair, tour + Vector3(0, 0.78, 0))
+				_ajouter(fruit, _boule(0.055), rubis if i % 2 == 0 else saphir, tour + Vector3(0, 0.93, 0))
+				_ajouter(fruit, _boule(0.045), saphir if i % 2 == 0 else rubis, tour * 1.12 + Vector3(0, 0.6, 0))
+			var plume := _matiere(Color("#ffffff"))
+			for cote: float in [-1.0, 1.0]:
+				var epaule := Vector3(cote * 0.5, 0.2, 0.3)
+				for p in 4:
+					var angle := -0.35 + p * 0.4
+					_membre(fruit, epaule, epaule + Vector3(cote * cos(angle) * (0.7 - p * 0.06), sin(angle) * 0.7, 0.3), 0.09, plume)
+			haut = 0.7
 		"poire":
 			_ajouter(fruit, _boule(0.62), peau, Vector3(0, -0.1, 0))
 			_ajouter(fruit, _boule(0.42), peau, Vector3(0, 0.55, 0))
@@ -534,8 +633,8 @@ static func _pilote(kart: Node3D, pilote: Dictionary, debout := false) -> void:
 		_:
 			_ajouter(fruit, _boule(0.65), peau, Vector3.ZERO).scale = Vector3(1, 0.94, 1)
 
-	# La tige et la feuille (le dragon a déjà ses cornes).
-	if pilote.get("forme", "ronde") != "dragon":
+	# La tige et la feuille (sauf pour ceux qui ont déjà des cornes, une crête ou une couronne).
+	if pilote.get("forme", "ronde") not in ["dragon", "licorne", "phenix", "couronne"]:
 		_ajouter(fruit, _boite(Vector3(0.08, 0.3, 0.08)), _matiere(Color("#6d4c2f")), Vector3(0, haut + 0.1, 0))
 		_ajouter(fruit, _boule(0.2), _matiere(Color("#43a047")), Vector3(0.2, haut + 0.18, 0)).scale = Vector3(1.4, 0.3, 0.8)
 
@@ -669,6 +768,26 @@ static func _carrosserie(couleur: Color) -> StandardMaterial3D:
 
 
 # Les pneus : du caoutchouc avec des rainures en biais.
+# Une matière qui brille comme de l'or ou une pierre précieuse.
+static func _brillant(couleur: Color) -> StandardMaterial3D:
+	var m := _matiere(couleur)
+	m.metallic = 0.45
+	m.roughness = 0.2
+	m.emission_enabled = true
+	m.emission = couleur
+	m.emission_energy_multiplier = 0.2
+	return m
+
+
+# Une matière qui éclaire toute seule, pour les flammes.
+static func _flamme(couleur: Color) -> StandardMaterial3D:
+	var m := _matiere(couleur)
+	m.emission_enabled = true
+	m.emission = couleur
+	m.emission_energy_multiplier = 0.9
+	return m
+
+
 static func _pneu() -> StandardMaterial3D:
 	var texture := _dessiner("pneu", 64, 0.3, func(x: float, y: float, g: float) -> Color:
 		var rainure := fposmod(x * 4.0 + absf(y * 4.0 - 1.0), 0.5) < 0.16

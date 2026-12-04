@@ -730,8 +730,10 @@ func _montrer_le_magasin(page: Control) -> void:
 
 # Le rayon des pilotes : ceux qui s'achètent (clé "prix" dans donnees/pilotes.gd). Ils sont très chers !
 func _rayon_des_pilotes(page: Control, graines: int) -> void:
-	var rayon := HBoxContainer.new()
-	rayon.add_theme_constant_override("separation", 14)
+	var rayon := GridContainer.new()
+	rayon.columns = 2
+	rayon.add_theme_constant_override("h_separation", 14)
+	rayon.add_theme_constant_override("v_separation", 12)
 	rayon.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(rayon)
 	for numero in Pilotes.PILOTES.size():
@@ -739,24 +741,25 @@ func _rayon_des_pilotes(page: Control, graines: int) -> void:
 		if not pilote.has("prix"):
 			continue
 		var a_nous := Magasin.possede_pilote(pilote)
-		var carte := _carte(rayon, "Pilote légendaire")
+		var carte := _carte(rayon, "Pilote %s" % pilote.get("rang", "légendaire"))
 		carte.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		carte.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
 		var ligne := HBoxContainer.new()
-		ligne.add_theme_constant_override("separation", 24)
+		ligne.add_theme_constant_override("separation", 14)
 		ligne.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		carte.add_child(ligne)
 		var image := VBoxContainer.new()
 		image.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		image.size_flags_stretch_ratio = 1.4
+		image.size_flags_stretch_ratio = 0.9
 		ligne.add_child(image)
 		_apercu(image, pilote, Vehicules.VEHICULES[choix["vehicules"][0]], false)
 		var fiche := VBoxContainer.new()
-		fiche.add_theme_constant_override("separation", 14)
+		fiche.add_theme_constant_override("separation", 6)
 		fiche.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		fiche.alignment = BoxContainer.ALIGNMENT_CENTER
 		ligne.add_child(fiche)
-		_entourer(_texte(fiche, pilote["nom"], 48, Color(pilote["couleur"]).lightened(0.2), true), 12)
-		var texte := _texte(fiche, pilote.get("texte", ""), 17, TEXTE)
+		_entourer(_texte(fiche, pilote["nom"], 30, Color(pilote["couleur"]).lightened(0.2), true), 8)
+		var texte := _texte(fiche, pilote.get("texte", ""), 14, TEXTE)
 		texte.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var points := GridContainer.new()
 		points.columns = 2
@@ -768,11 +771,11 @@ func _rayon_des_pilotes(page: Control, graines: int) -> void:
 			_pastilles(points, pilote[qualite[1]], 6, JAUNE)
 		var prix := int(pilote["prix"])
 		if a_nous:
-			_texte(fiche, "Il est à toi ! Choisis-le dans le menu.", 20, JAUNE, true)
+			_texte(fiche, "À toi ! Choisis-le dans le menu.", 16, JAUNE, true)
 			continue
-		_texte(fiche, "%d graines" % prix, 30, JAUNE, true)
+		_texte(fiche, "%d graines" % prix, 22, JAUNE, true)
 		if graines >= prix:
-			var acheter := _bouton("Acheter", ACCENT, Color.WHITE, 24)
+			var acheter := _bouton("Acheter", ACCENT, Color.WHITE, 18)
 			acheter.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			acheter.pressed.connect(func():
 				if Magasin.acheter_pilote(pilote):
@@ -785,7 +788,7 @@ func _rayon_des_pilotes(page: Control, graines: int) -> void:
 			barre.max_value = prix
 			barre.value = graines
 			barre.show_percentage = false
-			barre.custom_minimum_size = Vector2(0, 18)
+			barre.custom_minimum_size = Vector2(0, 14)
 			var vide := StyleBoxFlat.new()
 			vide.bg_color = CARTE_CLAIRE
 			vide.set_corner_radius_all(9)
@@ -795,7 +798,7 @@ func _rayon_des_pilotes(page: Control, graines: int) -> void:
 			barre.add_theme_stylebox_override("background", vide)
 			barre.add_theme_stylebox_override("fill", plein)
 			fiche.add_child(barre)
-			_texte(fiche, "Il te manque %d graines. Les boss de l'histoire, les coupes et les défis en donnent beaucoup !" % (prix - graines), 15, DISCRET).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_texte(fiche, "Il te manque %d graines." % (prix - graines), 13, DISCRET)
 	var aide := _texte(page, "On gagne des graines en finissant une course, en battant les boss de l'histoire, en gagnant des coupes et en réussissant les défis.", 15, Color.WHITE)
 	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
