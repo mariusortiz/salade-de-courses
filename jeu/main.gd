@@ -44,7 +44,7 @@ var logo: Control
 var defilants: Array = []           # le décor de l'écran titre, qui défile
 var bolides: Array = []             # les karts de l'écran titre
 
-var choix := {"joueurs": 1, "pilotes": [0, 1], "vehicules": [0, 0], "circuit": 0, "tours": 3, "avions": false, "onglet": 0, "epreuve": 1, "skate": false, "planches": [0, 0], "coupe": 0, "skins": [0, 0], "chapitre": -1, "meteo": ""}
+var choix := {"joueurs": 1, "pilotes": [0, 1], "vehicules": [0, 0], "circuit": 0, "tours": 3, "avions": false, "onglet": 0, "epreuve": 1, "skate": false, "planches": [0, 0], "coupe": 0, "skins": [0, 0], "chapitre": -1, "meteo": "", "auto": false}
 var menu: Control
 var resultats: Control
 var course: Node
@@ -78,6 +78,7 @@ func _ready() -> void:
 	# La police de tous les textes du jeu.
 	ThemeDB.get_default_theme().default_font = Polices.corps()
 	add_child(musique)
+	choix["auto"] = bool(Defi._lire().get("acceleration_auto", false))
 	for option in OS.get_cmdline_user_args():
 		if option == "--simulation":
 			essai_circuit = 0
@@ -467,6 +468,13 @@ func _montrer_menu() -> void:
 	if en_histoire:
 		var boss: Dictionary = H.CHAPITRES[choix["chapitre"]]["boss"]
 		depart = ("Défier " + boss["nom"]) if Histoire.qualifie(choix["chapitre"]) else "Démarrer le chapitre"
+	# L'accélération automatique : le kart avance tout seul, il ne reste qu'à tourner.
+	if not choix["avions"]:
+		_reglette(pied, "Accélérer", ["Flèche", "Tout seul"], 1 if choix["auto"] else 0, func(i):
+			choix["auto"] = i == 1
+			var tout := Defi._lire()
+			tout["acceleration_auto"] = choix["auto"]
+			Defi._ecrire(tout))
 	var demarrer := _bouton(depart, ACCENT, Color.WHITE, 26)
 	demarrer.pressed.connect(func(): _lancer(false))
 	pied.add_child(demarrer)
@@ -521,16 +529,16 @@ func _menu_du_skate(page: Control) -> void:
 func _aide() -> String:
 	if choix["skate"]:
 		if choix["joueurs"] == 2:
-			return "Joueur 1 : les flèches. K sauter, L tonneau, M attraper.   Joueur 2 : Z Q S D. Espace sauter, F tonneau, E attraper.\nEn l'air : gauche et droite pour la toupie, haut et bas pour le salto. Il faut finir ses figures avant de retomber !"
-		return "Rouler : les flèches ou Z Q S D (haut pour pousser, bas pour freiner). Espace sauter, F tonneau, E attraper la planche.\nEn l'air : gauche et droite pour la toupie, haut et bas pour le salto. Il faut finir ses figures avant de retomber !"
+			return "Joueur 1 : les flèches. K sauter, L tonneau, M attraper.   Joueur 2 : Z Q S D. Espace sauter, C tonneau, V attraper.\nEn l'air : gauche et droite pour la toupie, haut et bas pour le salto. Il faut finir ses figures avant de retomber !"
+		return "Rouler : les flèches ou Z Q S D (haut pour pousser, bas pour freiner). Espace sauter, C tonneau, V attraper la planche.\nEn l'air : gauche et droite pour la toupie, haut et bas pour le salto. Il faut finir ses figures avant de retomber !"
 	if choix["avions"]:
 		var vol := "Traverse les anneaux dans l'ordre : le prochain est entouré de jaune. L'avion avance tout seul. Haut = piquer, Bas = monter.\n"
 		if choix["joueurs"] == 2:
-			return vol + "Joueur 1 : les flèches, J freiner, L tirer, M objet, I boost.   Joueur 2 : Z Q S D, Maj freiner, F tirer, E objet, B boost."
-		return vol + "Les flèches ou Z Q S D pour piloter. Maj freiner, F tirer un pépin, E utiliser l'objet, B lâcher le boost."
+			return vol + "Joueur 1 : les flèches, K freiner, L objet ou pépin, M boost.   Joueur 2 : Z Q S D, Espace freiner, C objet ou pépin, V boost."
+		return vol + "Les flèches pour piloter. Espace freiner, C utiliser l'objet ou tirer un pépin, V lâcher le boost."
 	if choix["joueurs"] == 2:
-		return "Joueur 1 : les flèches. J déraper, K sauter, L tirer un pépin, M utiliser l'objet, I lâcher le boost.\nJoueur 2 : Z Q S D. Maj déraper, Espace sauter, F tirer un pépin, E utiliser l'objet, B lâcher le boost."
-	return "Conduire : les flèches ou Z Q S D. Maj déraper, Espace sauter, F tirer un pépin, E utiliser l'objet.\nDéraper et sauter remplissent la jauge de boost : B pour la lâcher. Attention aux obstacles entourés de rouge !"
+		return "Joueur 1 : flèches, K sauter (tenue en tournant : déraper), L objet ou pépin, M boost.\nJoueur 2 : Z Q S D, Espace sauter ou déraper, C objet ou pépin, V boost."
+	return "Flèches : conduire.   Espace : sauter (la tenir en tournant : déraper).\nC : objet ou pépin.   V : boost, quand la jauge est remplie."
 
 
 # La carte d'un joueur : son pilote et son véhicule qui tournent, les flèches pour en changer,
@@ -1293,6 +1301,7 @@ func _lancer(demo: bool) -> void:
 	course = Course.new()
 	course.demo = demo or essai_coupe != "" or essai_duel != ""
 	course.meteo = _meteo_choisie()
+	course.acceleration_auto = choix["auto"]
 	course.tenues = _tenues(joueurs)
 	add_child(course)
 	course.finie.connect(_montrer_resultats)

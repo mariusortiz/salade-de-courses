@@ -71,6 +71,7 @@ var proie: Node3D         # l'ordinateur qui porte la patate poursuit ce kart
 var sur_raccourci := false
 var protege := 0.0        # secondes pendant lesquelles un obstacle ne peut plus nous toucher
 var tir_avant := false
+var saut_avant := false
 var objet_avant := false
 var bulle: MeshInstance3D
 var modele: Node3D
@@ -478,7 +479,9 @@ func _avancer(dt: float) -> void:
 		gaz = 0.0
 
 	# Le saut : seulement quand on touche le sol.
-	var saute := actif and not auto and bouton_saut and au_sol and repos_saut <= 0.0 and not en_toupie
+	# On saute au moment où on appuie : tenir le bouton ne fait pas sauter encore et encore.
+	var saute := actif and not auto and bouton_saut and not saut_avant and au_sol and repos_saut <= 0.0 and not en_toupie
+	saut_avant = bouton_saut
 	if saute:
 		repos_saut = 0.5
 

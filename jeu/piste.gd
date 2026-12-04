@@ -13,7 +13,7 @@ static var textures := {}  # les textures sont dessinées une seule fois, puis g
 
 var courbe := Curve3D.new()
 var longueur := 0.0
-var largeur := 16.0
+var largeur := 18.0
 var tours := 3
 var turbos: Array = []    # positions des turbos, en mètres depuis le départ
 const RAYON_ANNEAU := 6.0
@@ -45,7 +45,7 @@ var eclair := 0.0         # secondes d'éclair qui restent
 
 # aerien : true = le mode Avions, avec des anneaux à traverser au-dessus de la route.
 func construire(def: Dictionary, aerien := false) -> void:
-	largeur = def.get("largeur", 16.0)
+	largeur = def.get("largeur", 18.0)
 	tours = def.get("tours", 3)
 	var decor: String = def.get("decor", "campagne")
 	ambiance = Decor.ambiance(decor)

@@ -126,7 +126,7 @@ func _boutons(joueur: int) -> Array:
 	var appuyes: Array = []
 	for b in 4:
 		var appuye := Input.is_joy_button_pressed(joueur, manette[b])
-		for t in touches[b]:
+		for t in (touches[b - 1] if b > 0 else []):
 			appuye = appuye or Input.is_physical_key_pressed(t)
 		appuyes.append(appuye)
 	return appuyes

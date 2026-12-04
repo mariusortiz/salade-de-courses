@@ -17,15 +17,19 @@ const H = preload("res://donnees/histoire.gd")
 const Meteo = preload("res://donnees/meteo.gd")
 const Polices = preload("res://jeu/polices.gd")
 
+var acceleration_auto := false  # true = les karts des joueurs avancent tout seuls (réglage du menu)
+var utilise := {}  # pour chaque joueur, ce que fait la touche « utiliser » tant qu'elle est tenue
+
 const FLECHES := [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]
 const LETTRES := [KEY_W, KEY_S, KEY_A, KEY_D]  # Z Q S D sur un clavier français
 
-# Les boutons, dans l'ordre : déraper, sauter, tirer un pépin, utiliser l'objet, lâcher le boost.
-# Les touches sont repérées par leur place sur le clavier : KEY_SEMICOLON est la touche M
-# d'un clavier français.
-const TOUCHES_SEUL := [[KEY_SHIFT], [KEY_SPACE], [KEY_F, KEY_ENTER], [KEY_E], [KEY_B]]
-const TOUCHES_JOUEUR_1 := [[KEY_J, KEY_ENTER], [KEY_K], [KEY_L], [KEY_SEMICOLON], [KEY_I]]
-const TOUCHES_JOUEUR_2 := [[KEY_SHIFT], [KEY_SPACE], [KEY_F], [KEY_E], [KEY_B]]
+# Au clavier, trois touches seulement, dans l'ordre :
+#   sauter (et déraper si on la tient en tournant), utiliser (l'objet, sinon un pépin), lâcher le boost.
+# Elles sont repérées par leur place sur le clavier : KEY_SEMICOLON est la touche M d'un clavier français.
+# Tout seul, on a les touches des deux joueurs : Espace C V sous la main gauche, K L M sous la droite.
+const TOUCHES_JOUEUR_1 := [[KEY_K], [KEY_L], [KEY_SEMICOLON]]
+const TOUCHES_JOUEUR_2 := [[KEY_SPACE], [KEY_C], [KEY_V]]
+const TOUCHES_SEUL := [[KEY_SPACE, KEY_K], [KEY_C, KEY_L, KEY_ENTER], [KEY_V, KEY_SEMICOLON]]
 # Sur la manette, le boost est sur la gâchette gauche (voir _boutons).
 const MANETTE := [JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_X, JOY_BUTTON_Y]
 const NOMS_OBJETS := {"": "rien", "turbo": "turbo", "bouclier": "bouclier", "jus": "jus"}
@@ -358,20 +362,34 @@ func _lire(joueur: int) -> Vector2:
 		# En avion, le stick sert aussi à monter et à descendre.
 		if aerien and absf(Input.get_joy_axis(joueur, JOY_AXIS_LEFT_Y)) > 0.2:
 			gaz -= Input.get_joy_axis(joueur, JOY_AXIS_LEFT_Y)
+	# L'accélération automatique : le kart avance tout seul, et « bas » freine.
+	if acceleration_auto and not aerien and gaz >= 0.0:
+		gaz = 1.0
 	return Vector2(clampf(volant, -1.0, 1.0), clampf(gaz, -1.0, 1.0))
 
 
 # Les cinq boutons d'un joueur : déraper, sauter, tirer, utiliser l'objet, lâcher le boost.
+# La manette a un bouton pour chacun. Le clavier n'a que trois touches (voir TOUCHES_SEUL).
 func _boutons(joueur: int) -> Array:
 	var touches: Array = TOUCHES_SEUL
 	if vues.size() > 1:
 		touches = TOUCHES_JOUEUR_1 if joueur == 0 else TOUCHES_JOUEUR_2
 	var appuyes: Array = []
 	for b in 5:
-		var appuye := Input.get_joy_axis(joueur, JOY_AXIS_TRIGGER_LEFT) > 0.3 if b == 4 else Input.is_joy_button_pressed(joueur, MANETTE[b])
-		for t in touches[b]:
-			appuye = appuye or Input.is_physical_key_pressed(t)
-		appuyes.append(appuye)
+		appuyes.append(Input.get_joy_axis(joueur, JOY_AXIS_TRIGGER_LEFT) > 0.3 if b == 4 else Input.is_joy_button_pressed(joueur, MANETTE[b]))
+	var clavier: Array = touches.map(func(liste): return liste.any(func(t): return Input.is_physical_key_pressed(t)))
+	# La première touche fait sauter, et déraper si on la tient en tournant.
+	appuyes[0] = appuyes[0] or clavier[0]
+	appuyes[1] = appuyes[1] or clavier[0]
+	# La deuxième utilise l'objet si on en a un, sinon elle tire un pépin. On choisit au moment
+	# où on appuie, pour ne pas faire les deux d'un coup.
+	if not clavier[1]:
+		utilise[joueur] = -1
+	elif utilise.get(joueur, -1) < 0:
+		utilise[joueur] = 3 if vues[joueur]["kart"].objet != "" else 2
+	if clavier[1]:
+		appuyes[utilise[joueur]] = true
+	appuyes[4] = appuyes[4] or clavier[2]
 	return appuyes
 
 
@@ -812,7 +830,7 @@ func _process(dt: float) -> void:
 		vue["message"].text = message
 		vue["bonus"].text = "Pépins : %d     Objet : %s" % [kart.pepins, NOMS_OBJETS.get(kart.objet, kart.objet)]
 		vue["annonce"].text = kart.annonce if kart.annonce_temps > 0.0 else ""
-		_montrer_la_jauge(vue["jauge"], kart, "I" if vues.size() > 1 and vue == vues[0] else "B")
+		_montrer_la_jauge(vue["jauge"], kart, "M" if vues.size() > 1 and vue == vues[0] else "V")
 	_cameras(minf(1.0, dt * 5.0))
 
 

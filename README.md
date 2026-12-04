@@ -16,11 +16,13 @@ Pour modifier le jeu, il faut Godot :
 | Action | 1 joueur | À deux : joueur 1 | À deux : joueur 2 | Manette |
 | --- | --- | --- | --- | --- |
 | Conduire | flèches ou Z Q S D | flèches | Z Q S D | stick, A accélérer, B freiner |
-| Déraper | Maj | J (ou Entrée) | Maj | RB |
-| Sauter | Espace | K | Espace | LB |
-| Tirer un pépin | F (ou Entrée) | L | F | X |
-| Utiliser l'objet | E | M | E | Y |
-| Lâcher le boost | B | I | B | gâchette gauche |
+| Sauter, et déraper si on la tient en tournant | Espace (ou K) | K | Espace | LB sauter, RB déraper |
+| Utiliser l'objet, sinon tirer un pépin | C (ou L, ou Entrée) | L | C | Y objet, X pépin |
+| Lâcher le boost | V (ou M) | M | V | gâchette gauche |
+
+Au clavier, il n'y a que trois touches d'action, côte à côte : Espace, C, V pour la main gauche
+(ou K, L, M pour la main droite). Dans le menu, le réglage « Accélérer : tout seul » fait avancer
+le kart sans tenir la flèche du haut (la flèche du bas freine toujours) : pratique pour les plus petits.
 
 - Déraper : tenir le bouton en tournant. Le kart se met en travers et des étincelles apparaissent.
   Quand elles deviennent jaunes puis roses, relâcher donne un turbo.
