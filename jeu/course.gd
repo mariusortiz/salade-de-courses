@@ -2,6 +2,7 @@
 extends Node
 
 signal finie(resultats: Array)
+signal quittee  # le joueur a touché le bouton « Menu » (sur tablette)
 
 const Pilotes = preload("res://donnees/pilotes.gd")
 const Piste = preload("res://jeu/piste.gd")
@@ -18,6 +19,10 @@ const Meteo = preload("res://donnees/meteo.gd")
 const Polices = preload("res://jeu/polices.gd")
 const Sons = preload("res://jeu/sons.gd")
 
+# Sur une tablette, il n'y a ni clavier ni manette : on pose des boutons sur l'écran.
+var tactile := false    # true = les boutons tactiles sont affichés (un seul joueur)
+var doigts := {}        # où est posé chaque doigt : son numéro → sa position sur l'écran
+var pastilles := {}     # les boutons tactiles : leur nom → {"rond": le dessin, "texte": son étiquette, "rayon": sa taille}
 var niveau := 1         # la difficulté : le numéro dans R.NIVEAUX (0 = facile, 1 = normal, 2 = difficile)
 var chapeaux: Array = []  # le chapeau de chaque joueur ({} = aucun, voir donnees/chapeaux.gd)
 var dernier_bip := 99   # le dernier chiffre du compte à rebours qu'on a fait sonner
@@ -171,7 +176,7 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 			"tour": _panneau(cellule, false, false, 24),
 			"place": _panneau(cellule, true, false, 44),
 			"message": _texte(cellule, 120, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER),
-			"bonus": _panneau(cellule, false, true, 22),
+			"bonus": _panneau(cellule, false, not tactile, 22),
 			"annonce": _texte(cellule, 54, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_TOP),
 		})
 		vues[-1]["annonce"].offset_top = 80
@@ -182,6 +187,15 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 		vues[-1]["glisse"] = Sons.boucle(self, "derapage")
 		vues[-1]["avant"] = {}
 		vues[-1]["sens"] = 0.0
+		if tactile:
+			# Sur tablette, le bas de l'écran est pris par les boutons : la jauge monte sous la place.
+			vues[-1]["bonus"].get_parent().visible = false  # le bouton « Objet » dit déjà ce qu'on a
+			vues[-1]["jauge"]["fond"].set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+			vues[-1]["jauge"]["fond"].offset_left = -302.0
+			vues[-1]["jauge"]["fond"].offset_right = -14.0
+			vues[-1]["jauge"]["fond"].offset_top = 88.0
+			vues[-1]["jauge"]["fond"].offset_bottom = 124.0
+			_poser_les_boutons_tactiles(cellule)
 		# La météo : ce qui tombe du ciel suit la caméra, et on prévient le joueur si ça glisse.
 		_faire_tomber(camera, piste.temps_du_jour.get("tombe", ""))
 		if piste.temps_du_jour.get("texte", "") != "":
@@ -337,7 +351,7 @@ func _jauge(parent: Control) -> Dictionary:
 	nom.add_theme_color_override("font_outline_color", Color("#1d2433"))
 	nom.add_theme_constant_override("outline_size", 6)
 	fond.add_child(nom)
-	return {"plein": plein, "couleur": couleur, "nom": nom, "largeur": largeur}
+	return {"plein": plein, "couleur": couleur, "nom": nom, "largeur": largeur, "fond": fond}
 
 
 func _montrer_la_jauge(jauge: Dictionary, kart: Node3D, touche: String) -> void:
@@ -349,7 +363,7 @@ func _montrer_la_jauge(jauge: Dictionary, kart: Node3D, touche: String) -> void:
 	if pleine and not kart.booste and int(temps * 4.0) % 2 == 0:
 		teinte = Color.WHITE
 	jauge["couleur"].bg_color = teinte
-	jauge["nom"].text = ("BOOST : touche %s" % touche) if kart.reserve >= R.BOOST_MINIMUM else "BOOST"
+	jauge["nom"].text = ("BOOST : touche %s" % touche) if kart.reserve >= R.BOOST_MINIMUM and not tactile else "BOOST"
 
 
 # ── Les commandes des joueurs ────────────────────────────────
@@ -377,8 +391,15 @@ func _lire(joueur: int) -> Vector2:
 		# En avion, le stick sert aussi à monter et à descendre.
 		if aerien and absf(Input.get_joy_axis(joueur, JOY_AXIS_LEFT_Y)) > 0.2:
 			gaz -= Input.get_joy_axis(joueur, JOY_AXIS_LEFT_Y)
+	# Les boutons tactiles : les flèches, et le frein (en avion : haut et bas).
+	if tactile:
+		volant += float(_touche_tactile("droite")) - float(_touche_tactile("gauche"))
+		# En avion, la flèche du haut fait monter (au clavier, c'est le contraire : comme un vrai manche).
+		var sens := -1.0 if aerien and not R.AVION_HAUT_MONTE else 1.0
+		gaz += sens * (float(_touche_tactile("haut")) - float(_touche_tactile("bas")))
 	# L'accélération automatique : le kart avance tout seul, et « bas » freine.
-	if acceleration_auto and not aerien and gaz >= 0.0:
+	# Sur tablette, c'est toujours comme ça : il n'y a pas de bouton pour accélérer.
+	if (acceleration_auto or tactile) and not aerien and gaz >= 0.0:
 		gaz = 1.0
 	return Vector2(clampf(volant, -1.0, 1.0), clampf(gaz, -1.0, 1.0))
 
@@ -393,6 +414,8 @@ func _boutons(joueur: int) -> Array:
 	for b in 5:
 		appuyes.append(Input.get_joy_axis(joueur, JOY_AXIS_TRIGGER_LEFT) > 0.3 if b == 4 else Input.is_joy_button_pressed(joueur, MANETTE[b]))
 	var clavier: Array = touches.map(func(liste): return liste.any(func(t): return Input.is_physical_key_pressed(t)))
+	if tactile:
+		clavier = [clavier[0] or _touche_tactile("sauter"), clavier[1] or _touche_tactile("utiliser"), clavier[2] or _touche_tactile("boost")]
 	# La première touche fait sauter, et déraper si on la tient en tournant.
 	appuyes[0] = appuyes[0] or clavier[0]
 	appuyes[1] = appuyes[1] or clavier[0]
@@ -406,6 +429,124 @@ func _boutons(joueur: int) -> Array:
 		appuyes[utilise[joueur]] = true
 	appuyes[4] = appuyes[4] or clavier[2]
 	return appuyes
+
+
+# ── Les boutons tactiles ─────────────────────────────────────
+
+# Les boutons sont des ronds dessinés sur l'écran. On ne se sert pas de vrais boutons, parce qu'il
+# faut pouvoir en tenir plusieurs à la fois (tourner et sauter), avec plusieurs doigts.
+# Leur place est comptée depuis le coin en bas à gauche (les flèches) ou en bas à droite (les actions).
+const BOUTONS_TACTILES := {
+	"gauche": {"coin": -1, "ou": Vector2(95, 130), "rayon": 78.0, "texte": "◀", "couleur": "#42a5f5"},
+	"droite": {"coin": -1, "ou": Vector2(275, 130), "rayon": 78.0, "texte": "▶", "couleur": "#42a5f5"},
+	"haut": {"coin": -1, "ou": Vector2(185, 285), "rayon": 56.0, "texte": "▲", "couleur": "#42a5f5"},
+	"bas": {"coin": -1, "ou": Vector2(185, 285), "rayon": 56.0, "texte": "Frein", "couleur": "#78909c"},
+	"sauter": {"coin": 1, "ou": Vector2(125, 135), "rayon": 88.0, "texte": "Saut", "couleur": "#66bb6a"},
+	"utiliser": {"coin": 1, "ou": Vector2(300, 105), "rayon": 66.0, "texte": "Objet", "couleur": "#ffa726"},
+	"boost": {"coin": 1, "ou": Vector2(150, 305), "rayon": 66.0, "texte": "Boost", "couleur": "#ef5350"},
+}
+
+func _poser_les_boutons_tactiles(parent: Control) -> void:
+	for nom in BOUTONS_TACTILES:
+		var fiche: Dictionary = BOUTONS_TACTILES[nom].duplicate()
+		if nom == "haut" and not aerien:
+			continue  # en kart, pas besoin de monter : à cette place, il y a le frein
+		if aerien:
+			# En avion : haut et bas l'un au-dessus de l'autre, entre les deux flèches.
+			if nom == "bas":
+				fiche["ou"] = Vector2(185, 62)
+				fiche["texte"] = "▼"
+				fiche["couleur"] = "#42a5f5"
+			if nom in ["gauche", "droite"]:
+				fiche["ou"].y = 175
+				fiche["ou"].x += -20.0 if nom == "gauche" else 20.0
+			if nom == "sauter":
+				fiche["texte"] = "Frein"
+		var rayon: float = fiche["rayon"]
+		var rond := Panel.new()
+		rond.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rond.size = Vector2(rayon, rayon) * 2.0
+		# Accroché au coin du bas : le bouton reste à sa place quelle que soit la forme de l'écran.
+		rond.set_anchors_preset(Control.PRESET_BOTTOM_LEFT if fiche["coin"] < 0 else Control.PRESET_BOTTOM_RIGHT)
+		rond.offset_left = (fiche["ou"].x - rayon) if fiche["coin"] < 0 else (-fiche["ou"].x - rayon)
+		rond.offset_right = rond.offset_left + rayon * 2.0
+		rond.offset_top = -fiche["ou"].y - rayon
+		rond.offset_bottom = -fiche["ou"].y + rayon
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(Color(fiche["couleur"]), 0.5)
+		style.set_corner_radius_all(int(rayon))
+		style.set_border_width_all(4)
+		style.border_color = Color(1, 1, 1, 0.75)
+		rond.add_theme_stylebox_override("panel", style)
+		parent.add_child(rond)
+		var texte := Label.new()
+		texte.set_anchors_preset(Control.PRESET_FULL_RECT)
+		texte.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		texte.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		texte.text = fiche["texte"]
+		texte.add_theme_font_override("font", grand)
+		texte.add_theme_font_size_override("font_size", 44 if fiche["texte"].length() == 1 else (30 if rayon > 70.0 else 22))
+		texte.add_theme_color_override("font_outline_color", Color("#1d2433"))
+		texte.add_theme_constant_override("outline_size", 8)
+		rond.add_child(texte)
+		pastilles[nom] = {"rond": rond, "style": style, "texte": texte, "rayon": rayon, "couleur": Color(fiche["couleur"])}
+	# Un vrai bouton, en haut au milieu, pour arrêter la course et revenir au menu.
+	var sortie := Button.new()
+	sortie.text = "Menu"
+	sortie.add_theme_font_override("font", gras)
+	sortie.add_theme_font_size_override("font_size", 20)
+	sortie.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	sortie.offset_top = 14.0
+	sortie.offset_left = -50.0
+	sortie.offset_right = 50.0
+	sortie.offset_bottom = 58.0
+	var fond := StyleBoxFlat.new()
+	fond.bg_color = Color("#1d2433", 0.72)
+	fond.set_corner_radius_all(16)
+	for etat in ["normal", "hover", "pressed", "focus"]:
+		sortie.add_theme_stylebox_override(etat, fond)
+	sortie.focus_mode = Control.FOCUS_NONE
+	sortie.pressed.connect(func(): quittee.emit())
+	parent.add_child(sortie)
+
+
+# Un doigt est-il posé sur ce bouton ? (On compte un peu plus large que le rond : c'est plus facile à viser.)
+func _touche_tactile(nom: String) -> bool:
+	if not pastilles.has(nom):
+		return false
+	var rond: Panel = pastilles[nom]["rond"]
+	var centre: Vector2 = rond.global_position + rond.size / 2.0
+	for doigt in doigts.values():
+		if doigt.distance_to(centre) < pastilles[nom]["rayon"] * 1.2:
+			return true
+	return false
+
+
+# On suit chaque doigt : quand il se pose, quand il glisse, quand il se lève.
+func _input(evenement: InputEvent) -> void:
+	if not tactile:
+		return
+	if evenement is InputEventScreenTouch:
+		if evenement.pressed:
+			doigts[evenement.index] = evenement.position
+		else:
+			doigts.erase(evenement.index)
+	elif evenement is InputEventScreenDrag:
+		doigts[evenement.index] = evenement.position
+
+
+# Les boutons s'allument sous le doigt, et celui de l'objet dit ce qu'on a en réserve.
+func _montrer_les_boutons_tactiles(kart: Node3D) -> void:
+	for nom in pastilles:
+		var p: Dictionary = pastilles[nom]
+		var allume: bool = _touche_tactile(nom)
+		p["style"].bg_color = Color(p["couleur"].lightened(0.25) if allume else p["couleur"], 0.85 if allume else 0.5)
+	if kart.objet != "":
+		pastilles["utiliser"]["texte"].text = str(NOMS_OBJETS.get(kart.objet, kart.objet)).capitalize()
+	else:
+		pastilles["utiliser"]["texte"].text = ("Pépin\n×%d" % kart.pepins) if kart.pepins > 0 else "—"
+	# Le boost ne s'allume vraiment que quand la jauge est assez remplie.
+	pastilles["boost"]["rond"].modulate.a = 1.0 if kart.reserve >= R.BOOST_MINIMUM or kart.booste else 0.4
 
 
 # ── Le déroulement ───────────────────────────────────────────
@@ -986,6 +1127,8 @@ func _process(dt: float) -> void:
 		var kart = vue["kart"]
 		_faire_du_bruit(vue)
 		_montrer_la_mini_carte(vue["carte"])
+		if tactile:
+			_montrer_les_boutons_tactiles(kart)
 		vue["eclat"].color.a = lerpf(vue["eclat"].color.a, 0.42 if kart.pique > 0.0 else 0.0, minf(1.0, dt * 6.0))
 		# À contresens depuis plus d'une seconde ? On le dit au joueur.
 		var route: Vector3 = -piste.repere(kart.position_piste).basis.z

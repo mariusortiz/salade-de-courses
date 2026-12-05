@@ -76,6 +76,7 @@ var essai_coupe := ""   # "-" = sans capture, sinon le fichier de la capture du 
 var essai_duel := ""    # pareil, pour un duel contre un boss
 var essai_meteo := ""   # pour les essais : la météo de toutes les courses
 var essai_touches := false  # pour les essais : ouvrir l'écran des touches
+var essai_tactile := false  # pour les essais : les boutons tactiles, pilotés à la souris
 var essai_chapeau := false  # pour les essais : porter un chapeau sans l'avoir acheté
 var musique := AudioStreamPlayer.new()
 
@@ -180,6 +181,9 @@ func _ready() -> void:
 		elif option == "--magasin-chapeaux":
 			au_magasin = true
 			rayon_chapeaux = true
+		elif option == "--tactile":
+			essai_tactile = true
+			Input.emulate_touch_from_mouse = true
 		elif option == "--touches":
 			essai_touches = true
 		elif option == "--magasin-pilotes":
@@ -198,6 +202,8 @@ func _ready() -> void:
 		_simuler()
 	elif capture != "":
 		_lancer(true)
+	elif essai_tactile:
+		_lancer(false)
 	elif essai_coupe != "" or essai_duel != "":
 		_lancer(false)
 	elif essai_skate != "":
@@ -357,6 +363,9 @@ func _poser_au_titre(forme: Mesh, couleur: Color, ou: Vector3) -> MeshInstance3D
 func _unhandled_input(evenement: InputEvent) -> void:
 	if scene_titre != null and is_instance_valid(scene_titre) and (evenement is InputEventKey or evenement is InputEventJoypadButton) and evenement.is_pressed():
 		_montrer_menu()
+	# Échap arrête la course et revient au menu.
+	elif course != null and is_instance_valid(course) and evenement is InputEventKey and evenement.is_pressed() and evenement.physical_keycode == KEY_ESCAPE:
+		_montrer_menu()
 
 
 # L'écran titre bouge : le décor défile, les karts se balancent, le nom du jeu respire.
@@ -515,6 +524,11 @@ func _montrer_menu() -> void:
 		_montrer_les_touches()
 
 
+# Joue-t-on sur un écran tactile (une tablette) ? Alors la course affiche ses boutons à l'écran.
+func _tactile() -> bool:
+	return essai_tactile or DisplayServer.is_touchscreen_available()
+
+
 # Un circuit peut être fermé tant qu'on n'a pas battu assez de boss (clé "boss" dans donnees/circuits.gd).
 func _circuit_ouvert(numero: int) -> bool:
 	return Histoire.battus() >= int(Circuits.CIRCUITS[numero].get("boss", 0))
@@ -621,6 +635,8 @@ func _montrer_les_touches() -> void:
 		legende.add_child(pastille)
 		_texte(legende, ligne[1], 16, TEXTE)
 	var plus := "À deux : le joueur 1 a les flèches et K, L, M. Le joueur 2 a Z, Q, S, D et Espace, C, V." if deux else "Tout seul, on a le choix : les flèches avec Espace, C, V (main gauche), ou bien Z, Q, S, D avec K, L, M (main droite)."
+	if _tactile():
+		plus = "Sur tablette : pendant la course, les boutons sont sur l'écran (flèches et frein à gauche, Saut, Objet et Boost à droite), et le kart accélère tout seul.\n" + plus
 	var note := _texte(carte, plus + "\nManette : stick pour tourner, A accélérer, B freiner, LB sauter, RB déraper, X pépin, Y objet, gâchette gauche boost.", 14, DISCRET)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size.x = 640
@@ -1525,6 +1541,8 @@ func _lancer(demo: bool) -> void:
 	course.demo = demo or essai_coupe != "" or essai_duel != ""
 	course.meteo = _meteo_choisie()
 	course.acceleration_auto = choix["auto"]
+	course.tactile = _tactile() and joueurs == 1 and (not demo or essai_tactile)
+	course.quittee.connect(_montrer_menu)
 	course.niveau = choix["niveau"]
 	course.chapeaux = range(joueurs).map(func(j): return _chapeau_du_joueur(j))
 	course.tenues = _tenues(joueurs)
@@ -2050,6 +2068,21 @@ func _process(dt: float) -> void:
 			var skateur = course.skateurs[0]
 			print("score %d, meilleur combo %d, figures %d, chutes %d" % [skateur.score, skateur.meilleur_combo, skateur.figures, skateur.chutes])
 			get_viewport().get_texture().get_image().save_png(essai_skate.replace(".png", "-fin.png"))
+			get_tree().quit()
+	if essai_tactile and capture == "" and course != null and course.tactile:
+		# Pour les essais : deux doigts se posent sur « droite » et sur « Saut », et on regarde ce que reçoit le kart.
+		if course.temps > 1.0 and essai_trace < 1.0:
+			essai_trace = 1.0
+			for doigt in [[0, "droite"], [1, "sauter"]]:
+				var rond: Panel = course.pastilles[doigt[1]]["rond"]
+				var appui := InputEventScreenTouch.new()
+				appui.index = doigt[0]
+				appui.pressed = true
+				appui.position = rond.global_position + rond.size / 2.0
+				Input.parse_input_event(appui)
+		if course.temps > 1.5:
+			var kart = course.vues[0]["kart"]
+			print("TACTILE volant=%.1f gaz=%.1f saut=%s dérapage=%s" % [kart.commande.x, kart.commande.y, kart.bouton_saut, kart.bouton_derapage])
 			get_tree().quit()
 	if essai_bonus != "" and course != null:
 		var kart = course.vues[0]["kart"]
