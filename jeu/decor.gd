@@ -75,6 +75,12 @@ const AMBIANCES = {
 		"route": ["#8a8f7a", "#7d826e"], "barrieres": ["#8d5a2b", "#c9925a"],
 		"relief": 0.6, "meteos": ["soleil", "soleil", "soleil", "pluie", "couchant"],
 	},
+	"volcan": {
+		"ciel": ["#1c0a12", "#b8431c"], "sol": ["#2a1c1c", "#402822"], "sol_grain": 0.1,
+		"route": ["#3b3440", "#332d38"], "lignes": ["#ffb74d", "#ff7043"], "barrieres": ["#ff7043", "#3e2723"],
+		"soleil": 0.7, "lumiere": ["#ffb199", 0.65], "brume": ["#7a2a14", 0.0022],
+		"tribunes": false, "relief": 0.0, "bas_cote": "#4e342e", "meteos": ["calme"],
+	},
 }
 
 var p: Node3D                 # la piste qu'on décore
@@ -459,6 +465,32 @@ func potager() -> void:
 	_nuages()
 
 
+func volcan() -> void:
+	# Le grand volcan au milieu du circuit, avec sa lave au sommet, et d'autres au loin.
+	var roche = p._matiere_texture("roche-volcan", "bruit", ["#2b2226", "#4a3a3a"], 0.15, Vector3(8, 6, 1))
+	var lave = _lumineux(Color("#ff6d1f"))
+	_pic(_milieu(), 44.0, 80.0, roche, lave)
+	for i in 9:
+		var angle = i * TAU / 9.0 + h.randf_range(-0.2, 0.2)
+		var loin = maxf(p.zone.size.x, p.zone.size.y) / 2.0 + h.randf_range(170, 260)
+		_pic(_milieu() + Vector3(cos(angle) * loin, 0, sin(angle) * loin), h.randf_range(70, 130), h.randf_range(90, 170), roche, lave)
+	# Un panache de fumée au-dessus du cratère.
+	var gris = _verre(Color(0.35, 0.3, 0.3, 0.55))
+	for i in 7:
+		p._objet(p._boule(1.0), gris, _milieu() + Vector3(i * 5.0, 86.0 + i * 9.0, i * 2.0), Vector3.ONE * (9.0 + i * 3.0))
+	_rochers(80)
+	# Des flaques de lave, et des cailloux qui brillent autour.
+	var braise = _lumineux(Color("#ffab40"))
+	for ou in _places(45, 6.0):
+		var rayon = h.randf_range(2.5, 6.0)
+		p._objet(p._cylindre(1.0, 1.0, 0.1), lave, ou + Vector3(0, 0.08, 0), Vector3(rayon, 1, rayon * h.randf_range(0.6, 1.0)))
+		p._objet(p._cylindre(1.0, 1.0, 0.1), braise, ou + Vector3(0, 0.1, 0), Vector3(rayon * 0.55, 1, rayon * 0.4))
+	# Des colonnes de roche noire au bord de la route.
+	for b in _bords(40, 5.0, 22.0):
+		var haute = h.randf_range(4.0, 11.0)
+		p._objet(p._cylindre(h.randf_range(0.5, 1.2), h.randf_range(1.6, 2.6), haute), roche, b[0] + Vector3(0, haute / 2.0, 0))
+
+
 # ── Les obstacles ────────────────────────────────────────────
 
 # Fabrique un obstacle aux couleurs du décor. Il est toujours entouré d'un cercle rouge,
@@ -499,6 +531,12 @@ func obstacle(nom: String) -> Node3D:
 		"frigo":
 			var glacon = p._objet(_boite(Vector3.ONE * 2.1), _verre(Color(0.6, 0.9, 1.0, 0.75)), Vector3.ZERO, Vector3.ONE, o)
 			glacon.rotation = Vector3(0.5, 0.3, 0.4)
+		"volcan":
+			# Une boule de lave, avec sa croûte noire.
+			p._objet(p._boule(1.2), _lumineux(Color("#ff6d1f")), Vector3.ZERO, Vector3.ONE, o)
+			for j in 7:
+				var direction = Vector3(cos(j * 2.4), sin(j * 1.7) * 0.8, sin(j * 2.4)).normalized()
+				p._objet(p._boule(0.62), p._matiere("#2b2226"), direction * 0.85, Vector3(1, 1, 0.6), o).look_at_from_position(direction * 0.85, direction * 3.0)
 		"potager":
 			for j in 5:
 				p._objet(p._boule(1.0), p._matiere("#ef6c00" if j % 2 == 0 else "#f57c00"), Vector3.ZERO, Vector3(0.95, 1.05, 1.3), o).rotation.y = j * PI / 5.0

@@ -16,7 +16,12 @@ const Duel = preload("res://jeu/duel.gd")
 const H = preload("res://donnees/histoire.gd")
 const Meteo = preload("res://donnees/meteo.gd")
 const Polices = preload("res://jeu/polices.gd")
+const Sons = preload("res://jeu/sons.gd")
 
+var niveau := 1         # la difficulté : le numéro dans R.NIVEAUX (0 = facile, 1 = normal, 2 = difficile)
+var chapeaux: Array = []  # le chapeau de chaque joueur ({} = aucun, voir donnees/chapeaux.gd)
+var eclat := 0.0        # secondes d'éclair blanc qui restent à l'écran
+var dernier_bip := 99   # le dernier chiffre du compte à rebours qu'on a fait sonner
 var acceleration_auto := false  # true = les karts des joueurs avancent tout seuls (réglage du menu)
 var utilise := {}  # pour chaque joueur, ce que fait la touche « utiliser » tant qu'elle est tenue
 
@@ -32,7 +37,7 @@ const TOUCHES_JOUEUR_2 := [[KEY_SPACE], [KEY_C], [KEY_V]]
 const TOUCHES_SEUL := [[KEY_SPACE, KEY_K], [KEY_C, KEY_L, KEY_ENTER], [KEY_V, KEY_SEMICOLON]]
 # Sur la manette, le boost est sur la gâchette gauche (voir _boutons).
 const MANETTE := [JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_X, JOY_BUTTON_Y]
-const NOMS_OBJETS := {"": "rien", "turbo": "turbo", "bouclier": "bouclier", "jus": "jus"}
+const NOMS_OBJETS := {"": "rien", "turbo": "turbo", "bouclier": "bouclier", "jus": "jus", "banane": "peau de banane", "eclair": "éclair", "fusee": "fusée"}
 
 var piste: Node3D
 var karts: Array = []
@@ -75,6 +80,7 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 	piste = Piste.new()
 	piste.regle = regle
 	piste.meteo = meteo
+	piste.niveau = R.NIVEAUX[clampi(niveau, 0, R.NIVEAUX.size() - 1)]
 	add_child(piste)
 	piste.construire(circuit, aerien)
 	if tours > 0:
@@ -109,6 +115,8 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 		if grille[n][1]:
 			# Les cadeaux des coupes : la skin, le sac de pépins, les pépins dorés.
 			pilote = Coupe.habiller(pilote, tenues[joueur] if joueur < tenues.size() else 0)
+			if joueur < chapeaux.size() and not chapeaux[joueur].is_empty():
+				pilote = pilote.merged({"chapeau": chapeaux[joueur]}, true)
 			joueur += 1
 		kart.preparer(pilote, piste, grille[n][1], grille[n][2])
 		if grille[n][1]:
@@ -128,6 +136,8 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 			kart.pepins = R.PEPINS_MAXIMUM
 		kart.tire.connect(_lancer_un_pepin)
 		kart.verse.connect(_verser_du_jus)
+		kart.pose.connect(_poser_une_banane)
+		kart.foudre.connect(_foudroyer)
 		karts.append(kart)
 
 	_preparer_l_epreuve()
@@ -167,6 +177,12 @@ func demarrer(circuit: Dictionary, humains: Array, vehicules: Array = [], tours 
 		})
 		vues[-1]["annonce"].offset_top = 80
 		vues[-1]["jauge"] = _jauge(cellule)
+		vues[-1]["carte"] = _mini_carte(cellule, joueurs.size() > 1)
+		vues[-1]["eclat"] = _voile(cellule)
+		vues[-1]["moteur"] = Sons.boucle(self, "moteur")
+		vues[-1]["glisse"] = Sons.boucle(self, "derapage")
+		vues[-1]["avant"] = {}
+		vues[-1]["sens"] = 0.0
 		# La météo : ce qui tombe du ciel suit la caméra, et on prévient le joueur si ça glisse.
 		_faire_tomber(camera, piste.temps_du_jour.get("tombe", ""))
 		if piste.temps_du_jour.get("texte", "") != "":
@@ -469,7 +485,7 @@ func _preparer_l_epreuve() -> void:
 			# Le boss roule à peu près aussi vite que le joueur, quel que soit son pilote.
 			for kart in karts:
 				if kart != boss_kart:
-					boss_kart.vmax = kart.vmax * float(boss["niveau"])
+					boss_kart.vmax = kart.vmax * float(boss["niveau"]) * float(piste.niveau.get("boss", 1.0))
 					boss_kart.acceleration = kart.acceleration * 1.2
 					boss_kart.braquage = 2.6
 					boss_kart.cote = 0.0
@@ -764,8 +780,181 @@ func _surveiller_les_flaques() -> void:
 			flaques.erase(f)
 			continue
 		for kart in karts:
-			if kart != f["auteur"] and kart.au_sol and kart.ou_suis_je().distance_to(f["noeud"].position) < 3.0:
+			if kart == f["auteur"] or not kart.au_sol:
+				continue
+			var loin: float = kart.ou_suis_je().distance_to(f["noeud"].position)
+			if f.get("banane", false):
+				# Une peau de banane : le premier qui roule dessus part en tête-à-queue, et elle disparaît.
+				if loin < (2.6 if aerien else 1.9):
+					kart.recevoir_pepin()
+					f["fin"] = 0.0
+					break
+			elif loin < 3.0:
 				kart.rouler_dans_le_jus()
+
+
+# La peau de banane est posée sur la route, juste derrière le kart.
+func _poser_une_banane(kart: Node3D) -> void:
+	var ou: Vector3 = kart.ou_suis_je() - kart.devant() * (6.0 if aerien else 2.8)
+	if not aerien:
+		var sol := piste.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(ou + Vector3.UP, ou + Vector3.DOWN * 4.0, 1))
+		if sol.is_empty():
+			return
+		ou = sol["position"]
+	var jaune := StandardMaterial3D.new()
+	jaune.albedo_color = Color("#ffe135")
+	jaune.emission_enabled = true
+	jaune.emission = Color("#ffb300")
+	jaune.emission_energy_multiplier = 0.3
+	var peau := Node3D.new()
+	var coeur := SphereMesh.new()
+	coeur.radius = 0.28
+	coeur.height = 0.5
+	var bout := CapsuleMesh.new()
+	bout.radius = 0.16
+	bout.height = 1.0
+	for i in 4:
+		# Quatre lanières qui retombent autour du milieu.
+		var laniere := MeshInstance3D.new()
+		laniere.mesh = bout if i < 4 else coeur
+		laniere.material_override = jaune
+		laniere.rotation = Vector3(0, i * PI / 2.0, 1.15)
+		laniere.position = Vector3(cos(i * PI / 2.0), 0, -sin(i * PI / 2.0)) * 0.38 + Vector3.UP * 0.3
+		peau.add_child(laniere)
+	var milieu := MeshInstance3D.new()
+	milieu.mesh = coeur
+	milieu.material_override = jaune
+	milieu.position.y = 0.55
+	peau.add_child(milieu)
+	peau.scale = Vector3.ONE * (2.2 if aerien else 1.3)
+	peau.position = ou
+	add_child(peau)
+	flaques.append({"noeud": peau, "fin": temps + R.BANANE_DUREE, "auteur": kart, "banane": true})
+
+
+# L'éclair : tous les autres karts deviennent tout petits et ralentissent.
+func _foudroyer(lanceur: Node3D) -> void:
+	for kart in karts:
+		if kart != lanceur and not kart.elimine:
+			kart.foudroyer()
+			if kart.humain and kart.foudroye > 0.0:
+				kart.annonce = "Foudroyé !"
+				kart.annonce_temps = 1.5
+	eclat = 0.5
+	if not vues.is_empty():
+		Sons.jouer(self, "eclair")
+
+
+# Un voile blanc par-dessus l'écran du joueur, pour l'éclair.
+func _voile(parent: Control) -> ColorRect:
+	var blanc := ColorRect.new()
+	blanc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blanc.color = Color(1, 1, 1, 0)
+	blanc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(blanc)
+	return blanc
+
+
+# ── La mini-carte ────────────────────────────────────────────
+
+# Le plan du circuit vu de dessus, sous le compteur de tours, avec un point par kart.
+func _mini_carte(parent: Control, petit: bool) -> Dictionary:
+	var taille := Vector2(124, 88) if petit else Vector2(176, 124)
+	var fond := Panel.new()
+	fond.position = Vector2(14, 58 if petit else 64)
+	fond.size = taille
+	fond.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#1d2433", 0.55)
+	style.set_corner_radius_all(14)
+	fond.add_theme_stylebox_override("panel", style)
+	parent.add_child(fond)
+	var trace := PackedVector2Array()
+	var zone := Rect2()
+	for i in 140:
+		var p: Vector3 = piste.courbe.sample_baked(piste.longueur * i / 140.0)
+		trace.append(Vector2(p.x, p.z))
+		zone = Rect2(trace[0], Vector2.ZERO) if i == 0 else zone.expand(trace[i])
+	var echelle := minf((taille.x - 26.0) / maxf(zone.size.x, 1.0), (taille.y - 26.0) / maxf(zone.size.y, 1.0))
+	for i in trace.size():
+		trace[i] = (trace[i] - zone.get_center()) * echelle + taille / 2.0
+	for couche in [[6.0, Color("#1d2433")], [3.0, Color.WHITE]]:
+		var ligne := Line2D.new()
+		ligne.points = trace
+		ligne.closed = true
+		ligne.width = couche[0]
+		ligne.default_color = couche[1]
+		ligne.joint_mode = Line2D.LINE_JOINT_ROUND
+		fond.add_child(ligne)
+	var depart := ColorRect.new()
+	depart.color = Color(R.COULEUR_BOOST[0])
+	depart.size = Vector2(5, 5)
+	depart.position = trace[0] - Vector2(2.5, 2.5)
+	fond.add_child(depart)
+	# Un point par kart, à la couleur du fruit. Les joueurs sont plus gros, avec un tour blanc.
+	var points: Array = []
+	for kart in karts:
+		var cote := 13.0 if kart.humain else (12.0 if kart == boss_kart else 8.0)
+		var point := Panel.new()
+		point.size = Vector2(cote, cote)
+		point.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		point.z_index = 2 if kart.humain else 1
+		var rond := StyleBoxFlat.new()
+		rond.bg_color = Color(kart.pilote["couleur"])
+		rond.set_corner_radius_all(int(cote))
+		rond.set_border_width_all(2 if kart.humain else 1)
+		rond.border_color = Color.WHITE if kart.humain else Color("#1d2433")
+		point.add_theme_stylebox_override("panel", rond)
+		fond.add_child(point)
+		points.append(point)
+	return {"points": points, "centre": zone.get_center(), "echelle": echelle, "taille": taille}
+
+
+func _montrer_la_mini_carte(carte: Dictionary) -> void:
+	for i in karts.size():
+		var ou: Vector3 = karts[i].ou_suis_je()
+		var point: Panel = carte["points"][i]
+		point.visible = not karts[i].elimine
+		point.position = (Vector2(ou.x, ou.z) - carte["centre"]) * carte["echelle"] + carte["taille"] / 2.0 - point.size / 2.0
+
+
+# ── Les bruitages ────────────────────────────────────────────
+
+# Le moteur et le dérapage tournent en boucle. Les autres bruits partent quand quelque chose change.
+func _faire_du_bruit(vue: Dictionary) -> void:
+	var kart: Node3D = vue["kart"]
+	var fort := 0.5 if vues.size() > 1 else 0.7
+	var roule: bool = temps >= 0.0 and fin < 0.0 and not kart.elimine
+	Sons.regler(vue["moteur"], (0.16 + 0.2 * clampf(absf(kart.vitesse) / kart.vmax, 0.0, 1.3)) * fort if roule else 0.0,
+		0.6 + 1.1 * clampf(absf(kart.vitesse) / kart.vmax, 0.0, 1.8))
+	Sons.regler(vue["glisse"], 0.3 * fort if roule and kart.au_sol and not aerien and (kart.derapage != 0.0 or kart.toupie > 0.0) else 0.0)
+	var etat := {"turbo": kart.turbo > 0.0, "pepins": kart.pepins, "cagettes": kart.cagettes, "toupie": kart.toupie > 0.0,
+		"bouclier": kart.bouclier > 0.0, "saut": kart.repos_saut, "tour": kart.tour(), "arrivee": kart.arrivee >= 0.0,
+		"objet": kart.objet, "fusee": kart.fusee > 0.0}
+	var avant: Dictionary = vue["avant"]
+	vue["avant"] = etat
+	if avant.is_empty() or temps < 0.0:
+		return
+	if etat["fusee"] and not avant["fusee"]:
+		Sons.jouer(self, "fusee")
+	elif etat["turbo"] and not avant["turbo"]:
+		Sons.jouer(self, "turbo", 0.8)
+	if etat["pepins"] < avant["pepins"]:
+		Sons.jouer(self, "tir")
+	if etat["cagettes"] > avant["cagettes"]:
+		Sons.jouer(self, "cagette")
+	if etat["toupie"] and not avant["toupie"]:
+		Sons.jouer(self, "touche")
+	if etat["bouclier"] and not avant["bouclier"]:
+		Sons.jouer(self, "bouclier")
+	if etat["saut"] > avant["saut"]:
+		Sons.jouer(self, "saut", 0.7)
+	if etat["objet"] == "" and avant["objet"] in ["jus", "banane"]:
+		Sons.jouer(self, avant["objet"])
+	if etat["arrivee"] and not avant["arrivee"]:
+		Sons.jouer(self, "arrivee")
+	elif etat["tour"] > avant["tour"] and etat["tour"] <= piste.tours and epreuve not in ["chasse", "patate"]:
+		Sons.jouer(self, "tour")
 
 
 func classement() -> Array:
@@ -788,8 +977,21 @@ func classement() -> Array:
 
 func _process(dt: float) -> void:
 	var ordre := classement()
+	# Le compte à rebours : un bip par chiffre, et un plus aigu au départ.
+	var chiffre := int(ceil(-temps)) if temps < 0.0 else 0
+	if not vues.is_empty() and chiffre != dernier_bip and chiffre <= 3:
+		dernier_bip = chiffre
+		Sons.jouer(self, "partez" if chiffre == 0 else "bip")
+	eclat = maxf(0.0, eclat - dt)
 	for vue in vues:
 		var kart = vue["kart"]
+		_faire_du_bruit(vue)
+		_montrer_la_mini_carte(vue["carte"])
+		vue["eclat"].color.a = eclat * 1.4
+		# À contresens depuis plus d'une seconde ? On le dit au joueur.
+		var route: Vector3 = -piste.repere(kart.position_piste).basis.z
+		var a_l_envers: bool = not kart.auto and kart.arrivee < 0.0 and kart.vitesse > 3.0 and kart.devant().dot(route) < -0.4 and epreuve not in ["chasse", "patate"]
+		vue["sens"] = vue["sens"] + dt if a_l_envers else 0.0
 		var place := ordre.find(kart) + 1
 		vue["tour"].text = "Tour %d / %d" % [clampi(kart.tour(), 1, piste.tours), piste.tours]
 		if aerien:
@@ -827,6 +1029,8 @@ func _process(dt: float) -> void:
 			message = "Gagné !" if epreuve in ["elimination", "patate"] else "Arrivée !"
 		elif epreuve == "chasse" and temps >= R.CHASSE_DUREE:
 			message = "Fini !"
+		elif vue["sens"] > 1.0 and int(temps * 3.0) % 2 == 0:
+			message = "Demi-tour !"
 		vue["message"].text = message
 		vue["bonus"].text = "Pépins : %d     Objet : %s" % [kart.pepins, NOMS_OBJETS.get(kart.objet, kart.objet)]
 		vue["annonce"].text = kart.annonce if kart.annonce_temps > 0.0 else ""

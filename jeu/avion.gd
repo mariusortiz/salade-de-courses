@@ -52,10 +52,10 @@ func _avancer(dt: float) -> void:
 	var volant := 0.0
 	var montee := 0.0
 	if actif:
-		var ordre := _pilote_auto() if auto else commande
+		var ordre := _pilote_auto() if auto or fusee > 0.0 else commande
 		volant = ordre.x
 		montee = ordre.y
-		if not auto and not R.AVION_HAUT_MONTE:
+		if not auto and fusee <= 0.0 and not R.AVION_HAUT_MONTE:
 			montee = -montee
 	var en_vrille := _gerer_les_bonus(dt)
 	if en_vrille:
@@ -70,6 +70,10 @@ func _avancer(dt: float) -> void:
 		limite *= R.TURBO_FORCE
 	if englue > 0.0:
 		limite *= R.JUS_RALENTI
+	if foudroye > 0.0:
+		limite *= R.ECLAIR_RALENTI
+	if fusee > 0.0:
+		limite *= R.FUSEE_FORCE
 	if en_vrille:
 		limite *= 0.3
 	if actif and (frein_ordi if auto else bouton_derapage):
@@ -152,7 +156,8 @@ func _traverser_les_anneaux(avant: Vector3) -> void:
 func _dessiner(dt: float) -> void:
 	var vrille := toupie / R.TETE_A_QUEUE * TAU * 2.0  # deux tonneaux quand on reçoit un pépin
 	var base := Basis.from_euler(Vector3(tangage, cap, -roulis + vrille))
-	visuel.global_transform = Transform3D(base, ou - base.y * 0.9)
+	taille_vue = lerpf(taille_vue, 0.55 if foudroye > 0.0 else 1.0, minf(1.0, dt * 8.0))
+	visuel.global_transform = Transform3D(base.scaled(Vector3.ONE * taille_vue), ou - base.y * 0.9)
 	bulle.visible = bouclier > 0.0
 	_animer_les_flammes()
 	for helice in modele.get_meta("helices", []):

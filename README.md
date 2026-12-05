@@ -27,8 +27,17 @@ le kart sans tenir la flèche du haut (la flèche du bas freine toujours) : prat
 - Déraper : tenir le bouton en tournant. Le kart se met en travers et des étincelles apparaissent.
   Quand elles deviennent jaunes puis roses, relâcher donne un turbo.
 - Les cagettes sur la route donnent un bonus au hasard : des pépins à tirer (un kart touché fait
-  un tête-à-queue), un turbo, un bouclier, ou du jus à verser derrière soi pour ralentir les autres.
-  Les pépins se tirent tout de suite ; le turbo, le bouclier et le jus se gardent en réserve.
+  un tête-à-queue), un turbo, un bouclier, du jus à verser derrière soi pour ralentir les autres,
+  une peau de banane à poser (tête-à-queue pour le premier qui roule dessus), un éclair (tous les
+  autres deviennent tout petits et ralentissent) ou une fusée (le kart fonce tout seul pendant
+  trois secondes, et rien ne l'arrête). Les pépins se tirent tout de suite ; les objets se gardent
+  en réserve.
+- En haut à gauche, la mini-carte montre le circuit et un point par kart. Si on roule à l'envers,
+  « Demi-tour ! » clignote à l'écran.
+- En bas du menu : le bouton « Les touches » dessine le clavier avec les touches du jeu en couleur,
+  et le réglage « Niveau » (facile, normal, difficile) change la vitesse des ordinateurs et des
+  boss, et le nombre d'obstacles. En facile, les ordinateurs n'utilisent pas leurs bonus.
+- À l'arrivée, les trois premiers montent sur le podium sous les confettis.
 - Sauter permet de passer au-dessus d'une flaque de jus ou d'un pépin.
 - La jauge de boost, en bas à droite de l'écran, se remplit quand on joue bien : en dérapant, en
   restant en l'air (un saut, un tremplin), en ramassant une cagette, en touchant un adversaire avec
@@ -165,6 +174,16 @@ boss, pour se les offrir. Les ordinateurs ne les prennent jamais. Les prix sont 
 
 Si le kart sort de la piste, il y est reposé au bout de deux secondes.
 
+Le quatrième rayon, « Chapeaux », vend sept chapeaux (casquette, bonnet, haut-de-forme, oreilles
+de lapin, pirate, sorcier, viking), de 150 à 600 graines. Ils ne changent rien à la conduite. On
+choisit celui qu'on porte dans le menu, sous son pilote. La liste est dans `donnees/chapeaux.gd`.
+
+### Le circuit à débloquer
+
+Le dixième circuit, **Le Volcan**, est fermé au début : il faut battre trois boss de l'histoire
+pour l'ouvrir. C'est la ligne `"boss": 3` de sa fiche, dans `donnees/circuits.gd` : on peut
+l'enlever pour l'ouvrir tout de suite, ou en ajouter une à un autre circuit.
+
 ## Modifier le jeu
 
 Neuf fichiers sont faits pour être changés. Chacun commence par son mode d'emploi.
@@ -227,6 +246,13 @@ Les fruits, les autres véhicules, les avions et les boss sont assemblés à par
 
 Noter dans `modeles/CREDITS.md` d'où vient chaque modèle et sa licence.
 
+## Les bruitages
+
+Il n'y a aucun fichier de bruitage : le moteur, le dérapage, le turbo, les pépins, les cagettes,
+le compte à rebours... sont fabriqués par le jeu, dans `jeu/sons.gd`, à partir de notes et de
+souffle. Chaque bruit est une petite recette de deux ou trois lignes, qu'on peut changer (plus
+aigu, plus long...). Le volume se règle avec `VOLUME_SONS` dans `donnees/reglages.gd` (0 = aucun bruitage).
+
 ## Changer la musique
 
 Les musiques sont dans le dossier `musique/` (format `.mp3` ou `.ogg`). Chaque circuit a la sienne. Celle du menu et celle de
@@ -269,8 +295,8 @@ Il faut avoir installé une fois les modèles d'export Web de Godot (Éditeur > 
 
 ## Idées pour la suite
 
-De nouveaux bonus et de nouveaux pièges, des bruitages (moteur, pépin, cagette, cri des boss), un
-chrono du meilleur tour, de nouveaux circuits et de nouveaux décors, d'autres pilotes légendaires.
+Un éditeur de circuit à la souris, un cri pour chaque boss, un chrono du meilleur tour, des
+chapeaux en skate, un chapitre d'histoire pour le Volcan, de nouveaux décors.
 
 ## Règles du projet
 

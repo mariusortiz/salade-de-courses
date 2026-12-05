@@ -25,7 +25,9 @@
 #    defis      les trois défis du circuit (si on n'écrit rien, le jeu en choisit trois).
 #               Les défis possibles sont dans donnees/defis.gd.
 #    decor      "campagne" (si on n'écrit rien), "espace", "montagne", "grotte", "pizza",
-#               "aquarium", "frigo" ou "potager". Les décors sont fabriqués dans jeu/decor.gd.
+#               "aquarium", "frigo", "potager" ou "volcan". Les décors sont fabriqués dans jeu/decor.gd.
+#    boss       le circuit est fermé tant qu'on n'a pas battu ce nombre de boss dans l'histoire
+#               (si on n'écrit rien : il est ouvert dès le début)
 #               Certains changent la conduite : on flotte dans l'espace et dans l'aquarium,
 #               ça glisse dans le frigo, et dans l'espace il n'y a pas de sol sous la route !
 #
@@ -287,6 +289,34 @@ const CIRCUITS := [
 			Vector3(49, 3, -41),
 			Vector3(82, 1.2, -26),
 			Vector3(94, 0.1, 7),
+		],
+	},
+	{
+		"nom": "Le Volcan",
+		"decor": "volcan",
+		"boss": 3,  # il faut battre trois boss de l'histoire pour l'ouvrir
+		"tours": 3,
+		"largeur": 18.0,
+		"turbos": [0.03, 0.36, 0.72],
+		"tremplins": [0.07],
+		"bonus": [0.13, 0.3, 0.55, 0.86],
+		"obstacles": [0.2, 0.47, 0.62, 0.8, 0.92],
+		"musique": "res://musique/grotte.ogg",
+		"points": [
+			Vector3(0, 0, 80),
+			Vector3(55, 0, 84),
+			Vector3(108, 2, 66),
+			Vector3(136, 5, 22),
+			Vector3(126, 8, -28),
+			Vector3(88, 11, -60),   # le sommet : ensuite, ça redescend vite !
+			Vector3(42, 8, -48),
+			Vector3(8, 5, -78),
+			Vector3(-38, 3, -96),
+			Vector3(-86, 0, -76),
+			Vector3(-118, 0, -28),
+			Vector3(-108, 0, 22),
+			Vector3(-66, 0, 40),
+			Vector3(-50, 0, 82),
 		],
 	},
 ]

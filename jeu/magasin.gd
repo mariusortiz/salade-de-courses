@@ -60,6 +60,28 @@ static func acheter_pilote(pilote: Dictionary) -> bool:
 	return true
 
 
+# Un chapeau est-il à nous ? « Aucun » (sans prix) l'est toujours.
+static func possede_chapeau(chapeau: Dictionary) -> bool:
+	if int(chapeau.get("prix", 0)) <= 0:
+		return true
+	var garage = Defi._lire().get("garage", [])
+	return garage is Array and garage.has("chapeau:" + str(chapeau["nom"]))
+
+
+# Achète un chapeau si on a assez de graines. Répond true si c'est fait.
+static func acheter_chapeau(chapeau: Dictionary) -> bool:
+	var tout: Dictionary = Defi._lire()
+	var cout := int(chapeau.get("prix", 0))
+	if possede_chapeau(chapeau) or int(tout.get("graines", 0)) < cout:
+		return false
+	tout["graines"] = int(tout.get("graines", 0)) - cout
+	var a_nous: Array = tout.get("garage", []) if tout.get("garage") is Array else []
+	a_nous.append("chapeau:" + str(chapeau["nom"]))
+	tout["garage"] = a_nous
+	Defi._ecrire(tout)
+	return true
+
+
 # Les numéros de tous les véhicules qu'on possède, dans l'ordre.
 static func garage(avion: bool) -> Array:
 	return range(Vehicules.VEHICULES.size()).filter(func(i): return possede(i, avion))

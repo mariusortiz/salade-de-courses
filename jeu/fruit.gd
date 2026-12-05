@@ -633,8 +633,14 @@ static func _pilote(kart: Node3D, pilote: Dictionary, debout := false) -> void:
 		_:
 			_ajouter(fruit, _boule(0.65), peau, Vector3.ZERO).scale = Vector3(1, 0.94, 1)
 
-	# La tige et la feuille (sauf pour ceux qui ont déjà des cornes, une crête ou une couronne).
-	if pilote.get("forme", "ronde") not in ["dragon", "licorne", "phenix", "couronne"]:
+	# La tige et la feuille (sauf pour ceux qui ont déjà des cornes, une crête ou une couronne),
+	# ou bien un chapeau à la place.
+	var chapeau: Dictionary = pilote.get("chapeau", {})
+	if pilote.get("forme", "ronde") in ["dragon", "licorne", "phenix", "couronne"]:
+		pass
+	elif chapeau.get("forme", "") != "":
+		_chapeau(fruit, chapeau, haut)
+	else:
 		_ajouter(fruit, _boite(Vector3(0.08, 0.3, 0.08)), _matiere(Color("#6d4c2f")), Vector3(0, haut + 0.1, 0))
 		_ajouter(fruit, _boule(0.2), _matiere(Color("#43a047")), Vector3(0.2, haut + 0.18, 0)).scale = Vector3(1.4, 0.3, 0.8)
 
@@ -684,6 +690,63 @@ static func _pilote(kart: Node3D, pilote: Dictionary, debout := false) -> void:
 		_membre(kart, hanche, genou, 0.08, membre)
 		_membre(kart, genou, pied, 0.08, membre)
 		_ajouter(kart, _boule(0.15), chaussure, pied + Vector3(0, 0.04, -0.08)).scale = Vector3(0.9, 0.9, 1.5)
+
+
+# Un chapeau posé sur la tête du fruit (voir donnees/chapeaux.gd). haut : la hauteur du dessus de la tête.
+static func _chapeau(fruit: Node3D, chapeau: Dictionary, haut: float) -> void:
+	var tissu := _matiere(Color(chapeau.get("couleur", "#e53935")))
+	var blanc := _matiere(Color.WHITE)
+	var tete := Node3D.new()
+	tete.position.y = haut
+	fruit.add_child(tete)
+	match chapeau["forme"]:
+		"casquette":
+			_ajouter(tete, _boule(0.44), tissu, Vector3(0, -0.06, 0)).scale = Vector3(1, 0.62, 1)
+			_ajouter(tete, _boule(0.34), tissu, Vector3(0, -0.02, -0.42)).scale = Vector3(1.05, 0.14, 1)  # la visière
+			_ajouter(tete, _boule(0.06), blanc, Vector3(0, 0.22, 0))
+		"bonnet":
+			_ajouter(tete, _boule(0.46), tissu, Vector3(0, -0.08, 0)).scale = Vector3(1, 0.8, 1)
+			_ajouter(tete, _tube(0.47, 0.47, 0.15), blanc, Vector3(0, -0.12, 0))
+			_ajouter(tete, _boule(0.15), blanc, Vector3(0, 0.36, 0))  # le pompon
+		"haut_de_forme":
+			_ajouter(tete, _tube(0.56, 0.56, 0.05), tissu, Vector3(0, 0.02, 0))
+			_ajouter(tete, _tube(0.36, 0.34, 0.55), tissu, Vector3(0, 0.3, 0))
+			_ajouter(tete, _tube(0.355, 0.355, 0.1), _matiere(Color("#e53935")), Vector3(0, 0.1, 0))
+		"pirate":
+			_ajouter(tete, _boule(0.4), tissu, Vector3(0, 0.02, 0)).scale = Vector3(1, 0.75, 0.9)
+			_ajouter(tete, _boule(0.6), tissu, Vector3(0, 0.02, 0)).scale = Vector3(1.25, 0.2, 0.75)  # le bord relevé
+			_ajouter(tete, _boule(0.1), blanc, Vector3(0, 0.12, -0.36)).scale = Vector3(1, 1, 0.4)    # la tête de mort
+			for x: float in [-1.0, 1.0]:
+				_membre(tete, Vector3(x * 0.13, 0.02, -0.4), Vector3(-x * 0.13, 0.2, -0.4), 0.025, blanc)
+		"sorcier":
+			_ajouter(tete, _tube(0.62, 0.62, 0.05), tissu, Vector3(0, 0.0, 0))
+			var pointe := _ajouter(tete, _tube(0.0, 0.38, 0.9), tissu, Vector3(0, 0.45, 0.06))
+			pointe.rotation_degrees.x = 8
+			_ajouter(tete, _tube(0.385, 0.385, 0.09), _brillant(Color("#ffd54f")), Vector3(0, 0.07, 0))
+			_ajouter(tete, _boule(0.08), _brillant(Color("#ffd54f")), Vector3(0, 0.45, -0.2))  # une étoile
+		"viking":
+			var fer := _metal()
+			fer.albedo_color = Color(chapeau.get("couleur", "#90a4ae"))
+			_ajouter(tete, _boule(0.46), fer, Vector3(0, -0.08, 0)).scale = Vector3(1, 0.75, 1)
+			_ajouter(tete, _tube(0.47, 0.47, 0.1), _brillant(Color("#ffd54f")), Vector3(0, -0.12, 0))
+			for x: float in [-1.0, 1.0]:
+				# Les cornes, sur les côtés, qui remontent.
+				_membre(tete, Vector3(x * 0.4, 0.02, 0), Vector3(x * 0.68, 0.14, 0), 0.1, blanc)
+				_ajouter(tete, _tube(0.0, 0.1, 0.36), blanc, Vector3(x * 0.72, 0.36, 0)).rotation_degrees.z = -x * 12
+		"lapin":
+			_ajouter(tete, _tube(0.3, 0.34, 0.06), tissu, Vector3(0, -0.02, 0))
+			for x: float in [-1.0, 1.0]:
+				_membre(tete, Vector3(x * 0.16, 0.0, 0), Vector3(x * 0.3, 0.75, 0.05), 0.11, tissu)
+				_membre(tete, Vector3(x * 0.19, 0.2, -0.06), Vector3(x * 0.28, 0.62, -0.03), 0.055, _matiere(Color("#f48fb1")))
+
+
+static func _tube(haut: float, bas: float, hauteur: float) -> CylinderMesh:
+	var tube := CylinderMesh.new()
+	tube.top_radius = haut
+	tube.bottom_radius = bas
+	tube.height = hauteur
+	tube.radial_segments = 20
+	return tube
 
 
 # La peau du fruit : une couleur, avec des rayures ou des petits points si on veut.

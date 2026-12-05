@@ -28,6 +28,7 @@ var pas_secrets: Array[bool] = []  # pour chacun de ces points : est-il sur un p
 var graines: Array = []   # les graines à ramasser pendant une chasse aux graines
 var regle := ""           # la règle du défi du jour, s'il y en a une (voir donnees/defis.gd)
 var niveau_ordis: float = R.NIVEAU_ORDIS
+var niveau: Dictionary = R.NIVEAUX[1]  # la difficulté choisie dans le menu (voir donnees/reglages.gd)
 var cagettes: Array = []  # les cagettes à bonus posées sur la route
 var jalons: Array[Vector3] = []  # un point de la route tous les 4 mètres, pour placer le décor
 var zone := Rect2()
@@ -66,6 +67,7 @@ func construire(def: Dictionary, aerien := false) -> void:
 			ambiance["adherence"] *= 0.4
 		"rapides":
 			niveau_ordis = 1.0
+	niveau_ordis *= float(niveau.get("ordis", 1.0))
 	hasard.seed = 7  # toujours le même décor aux mêmes endroits
 
 	# La courbe passe par tous les points, en arrondissant les virages.
@@ -736,8 +738,11 @@ func _obstacles(def: Dictionary, aerien: bool, decorateur: RefCounted, decor: St
 	var occupes: Array = def.get("turbos", []) + def.get("tremplins", []) + def.get("bonus", [])
 	var numero := 0
 	var endroits: Array = def.get("obstacles", [0.3, 0.5, 0.7, 0.9])
-	if regle == "obstacles":
+	var combien := float(niveau.get("obstacles", 1.0))
+	if regle == "obstacles" or combien > 1.5:
 		endroits = endroits + endroits.map(func(e): return fposmod(e + 0.1, 1.0))
+	elif combien < 0.75:
+		endroits = range(0, endroits.size(), 2).map(func(i): return endroits[i])  # un sur deux
 	for part in endroits:
 		# On décale un obstacle qui tomberait sur un turbo, un tremplin ou des cagettes.
 		var ou: float = part

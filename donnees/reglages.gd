@@ -16,6 +16,17 @@ const NOMBRE_DE_KARTS := 6    # combien de karts au départ, joueurs compris
 const CHOIX_DE_TOURS := [1, 3, 5]  # les nombres de tours proposés dans le menu
 const NIVEAU_ORDIS := 0.9     # vitesse des karts de l'ordinateur (1 = aussi rapides que toi)
 
+# Les niveaux de difficulté, choisis dans le menu.
+#   ordis      la vitesse des ordinateurs, par rapport à NIVEAU_ORDIS (0.8 = plus lents)
+#   obstacles  0.5 = moitié moins d'obstacles, 1 = comme écrit dans le circuit, 2 = deux fois plus
+#   bonus      false = les ordinateurs ne tirent pas et n'utilisent pas leurs objets
+#   boss       la vitesse des boss de l'histoire (1 = normale)
+const NIVEAUX := [
+	{"nom": "Facile", "ordis": 0.82, "obstacles": 0.5, "bonus": false, "boss": 0.92},
+	{"nom": "Normal", "ordis": 1.0, "obstacles": 1.0, "bonus": true, "boss": 1.0},
+	{"nom": "Difficile", "ordis": 1.12, "obstacles": 2.0, "bonus": true, "boss": 1.06},
+]
+
 # Le dérapage
 const DERAPAGE_GLISSE := 0.35       # petit = le kart glisse beaucoup en dérapage
 const DERAPAGE_PETIT_TURBO := 0.8   # secondes de dérapage pour gagner un petit turbo
@@ -64,8 +75,15 @@ const SAUT_FORCE := 6.5       # plus grand = on saute plus haut (au-dessus de 7,
 
 # Les bonus : chaque cagette donne une chose au hasard dans cette liste.
 # Répète un mot pour qu'il sorte plus souvent. Les mots possibles :
-# "pepins" (des pépins à tirer), "turbo", "bouclier", "jus" (une flaque à verser derrière soi).
-const BONUS := ["pepins", "pepins", "turbo", "bouclier", "jus"]
+# "pepins" (des pépins à tirer), "turbo", "bouclier", "jus" (une flaque à verser derrière soi),
+# "banane" (une peau de banane à poser derrière soi), "eclair" (il rapetisse et ralentit tous les
+# autres), "fusee" (le kart fonce tout seul, et rien ne peut l'arrêter).
+const BONUS := ["pepins", "pepins", "pepins", "turbo", "bouclier", "jus", "banane", "banane", "eclair", "fusee"]
+const BANANE_DUREE := 25.0    # secondes pendant lesquelles la peau de banane reste sur la route
+const ECLAIR_DUREE := 3.5     # secondes pendant lesquelles les autres sont tout petits
+const ECLAIR_RALENTI := 0.6   # leur vitesse pendant ce temps (0.6 = 60 % de la vitesse normale)
+const FUSEE_DUREE := 3.0      # secondes de fusée
+const FUSEE_FORCE := 1.25     # la fusée va encore plus vite qu'un turbo (1.25 = 25 % de plus)
 const CAGETTE_RETOUR := 4.0   # secondes avant qu'une cagette ramassée revienne
 const PEPINS_PAR_BONUS := 3
 const PEPINS_MAXIMUM := 9
@@ -78,6 +96,7 @@ const ORDIS_UTILISENT_BONUS := true  # false = les ordinateurs ne tirent pas et 
 
 # La musique (des fichiers du dossier musique/). 0 = pas de musique, 1 = fort.
 const VOLUME_MUSIQUE := 0.5
+const VOLUME_SONS := 0.6      # les bruitages (fabriqués dans jeu/sons.gd). 0 = pas de bruitages
 const MUSIQUE_MENU := "res://musique/menu.mp3"
 const MUSIQUE_ARRIVEE := "res://musique/arrivee.mp3"
 

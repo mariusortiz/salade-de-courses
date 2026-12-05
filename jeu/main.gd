@@ -34,6 +34,8 @@ const DISCRET := Color("#6b7a99")
 
 const Polices = preload("res://jeu/polices.gd")
 const Modeles = preload("res://jeu/modeles.gd")
+const Sons = preload("res://jeu/sons.gd")
+const Chapeaux = preload("res://donnees/chapeaux.gd")
 
 var GRAS: Font = Polices.gras()     # les boutons, les petits titres
 var TITRE: Font = Polices.titre()   # les grands titres
@@ -44,7 +46,7 @@ var logo: Control
 var defilants: Array = []           # le décor de l'écran titre, qui défile
 var bolides: Array = []             # les karts de l'écran titre
 
-var choix := {"joueurs": 1, "pilotes": [0, 1], "vehicules": [0, 0], "circuit": 0, "tours": 3, "avions": false, "onglet": 0, "epreuve": 1, "skate": false, "planches": [0, 0], "coupe": 0, "skins": [0, 0], "chapitre": -1, "meteo": "", "auto": false}
+var choix := {"joueurs": 1, "pilotes": [0, 1], "vehicules": [0, 0], "circuit": 0, "tours": 3, "avions": false, "onglet": 0, "epreuve": 1, "skate": false, "planches": [0, 0], "coupe": 0, "skins": [0, 0], "chapitre": -1, "meteo": "", "auto": false, "niveau": 1, "chapeaux": [0, 0]}
 var menu: Control
 var resultats: Control
 var course: Node
@@ -56,6 +58,8 @@ var angle := 0.0
 var au_magasin := false     # true = on regarde le magasin au lieu du menu
 var rayon_avions := false   # le rayon du magasin : les voitures ou les avions
 var rayon_pilotes := false  # ou bien le rayon des pilotes à acheter
+var rayon_chapeaux := false # ou celui des chapeaux
+var sauteurs: Array = []    # les fruits du podium, qui sautent de joie
 var en_demo := false
 
 # Pour les essais automatiques (voir le README, partie « Vérifier »).
@@ -63,6 +67,7 @@ var essai_circuit := -1
 var capture := ""
 var essai_derapage := ""
 var essai_bonus := ""
+var essai_objet := ""   # avec --essai-bonus : l'objet à essayer ("banane", "eclair", "fusee"...)
 var essai_trace := 0.0
 var essai_raccourci := ""
 var essai_secret := false
@@ -70,6 +75,8 @@ var essai_skate := ""
 var essai_coupe := ""   # "-" = sans capture, sinon le fichier de la capture du classement final
 var essai_duel := ""    # pareil, pour un duel contre un boss
 var essai_meteo := ""   # pour les essais : la météo de toutes les courses
+var essai_touches := false  # pour les essais : ouvrir l'écran des touches
+var essai_chapeau := false  # pour les essais : porter un chapeau sans l'avoir acheté
 var musique := AudioStreamPlayer.new()
 
 
@@ -78,7 +85,11 @@ func _ready() -> void:
 	# La police de tous les textes du jeu.
 	ThemeDB.get_default_theme().default_font = Polices.corps()
 	add_child(musique)
-	choix["auto"] = bool(Defi._lire().get("acceleration_auto", false))
+	var garde: Dictionary = Defi._lire()
+	choix["auto"] = bool(garde.get("acceleration_auto", false))
+	choix["niveau"] = clampi(int(garde.get("niveau", 1)), 0, R.NIVEAUX.size() - 1)
+	if garde.get("chapeaux") is Array and garde["chapeaux"].size() == 2:
+		choix["chapeaux"] = garde["chapeaux"].map(func(c): return clampi(int(c), 0, Chapeaux.CHAPEAUX.size() - 1))
 	for option in OS.get_cmdline_user_args():
 		if option == "--simulation":
 			essai_circuit = 0
@@ -161,6 +172,16 @@ func _ready() -> void:
 			choix["epreuve"] = int(option.trim_prefix("--epreuve="))
 		elif option.begins_with("--pilote="):
 			choix["pilotes"] = [int(option.trim_prefix("--pilote=")), 0]  # pour les essais : n'importe quel pilote, même pas acheté
+		elif option.begins_with("--objet="):
+			essai_objet = option.trim_prefix("--objet=")
+		elif option.begins_with("--chapeau="):
+			choix["chapeaux"] = [int(option.trim_prefix("--chapeau=")), int(option.trim_prefix("--chapeau="))]  # pour les essais
+			essai_chapeau = true
+		elif option == "--magasin-chapeaux":
+			au_magasin = true
+			rayon_chapeaux = true
+		elif option == "--touches":
+			essai_touches = true
 		elif option == "--magasin-pilotes":
 			au_magasin = true
 			rayon_pilotes = true
@@ -448,11 +469,16 @@ func _montrer_menu() -> void:
 
 	# En bas : le rappel des touches et le bouton pour partir.
 	var pied := _bandeau(page)
-	var aide := _texte(pied, _aide(), 15, DISCRET)
-	aide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	aide.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var touches := _bouton("Les touches", CARTE_CLAIRE, TEXTE, 17)
+	touches.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	touches.pressed.connect(_montrer_les_touches)
+	pied.add_child(touches)
+	var vide := Control.new()
+	vide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pied.add_child(vide)
 	var ferme := ""
+	if not en_coupe and not en_histoire and not _circuit_ouvert(choix["circuit"]):
+		ferme = "Circuit fermé"
 	if en_coupe and not Coupe.ouverte(Coupes.COUPES[choix["coupe"]]):
 		ferme = "Coupe fermée"
 	if en_histoire and not Histoire.ouvert(choix["chapitre"]):
@@ -475,10 +501,134 @@ func _montrer_menu() -> void:
 			var tout := Defi._lire()
 			tout["acceleration_auto"] = choix["auto"]
 			Defi._ecrire(tout))
+	# La difficulté : la vitesse des ordinateurs et des boss, et le nombre d'obstacles.
+	_reglette(pied, "Niveau", R.NIVEAUX.map(func(n): return n["nom"]), choix["niveau"], func(i):
+		choix["niveau"] = i
+		var tout := Defi._lire()
+		tout["niveau"] = i
+		Defi._ecrire(tout))
 	var demarrer := _bouton(depart, ACCENT, Color.WHITE, 26)
 	demarrer.pressed.connect(func(): _lancer(false))
 	pied.add_child(demarrer)
 	demarrer.grab_focus()
+	if essai_touches:
+		_montrer_les_touches()
+
+
+# Un circuit peut être fermé tant qu'on n'a pas battu assez de boss (clé "boss" dans donnees/circuits.gd).
+func _circuit_ouvert(numero: int) -> bool:
+	return Histoire.battus() >= int(Circuits.CIRCUITS[numero].get("boss", 0))
+
+
+# Le chapeau que porte un joueur : celui qu'il a choisi, s'il est bien à lui ({} = aucun).
+func _chapeau_du_joueur(j: int) -> Dictionary:
+	var chapeau: Dictionary = Chapeaux.CHAPEAUX[choix["chapeaux"][j]]
+	return chapeau if chapeau["forme"] != "" and (Magasin.possede_chapeau(chapeau) or essai_chapeau) else {}
+
+
+# ── L'écran des touches ──────────────────────────────────────
+
+const COULEURS_TOUCHES := {"conduire": "#42a5f5", "sauter": "#66bb6a", "utiliser": "#ffa726", "boost": "#ef5350"}
+
+# Le clavier dessiné, avec les touches du jeu en couleur. Il s'ouvre par-dessus le menu.
+func _montrer_les_touches() -> void:
+	var voile := ColorRect.new()
+	voile.color = Color(TEXTE, 0.6)
+	voile.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(voile)
+	var centre := CenterContainer.new()
+	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
+	voile.add_child(centre)
+	var carte := _carte(centre, "Les touches")
+	var deux: bool = choix["joueurs"] == 2
+	# Ce que fait chaque touche : [l'action, le numéro du joueur ("" = tout seul)].
+	var roles := {}
+	for t in ["↑", "↓", "←", "→"]:
+		roles[t] = ["conduire", "1" if deux else ""]
+	for t in ["Z", "Q", "S", "D"]:
+		roles[t] = ["conduire", "2" if deux else ""]
+	roles["K"] = ["sauter", "1" if deux else ""]
+	roles["L"] = ["utiliser", "1" if deux else ""]
+	roles["M"] = ["boost", "1" if deux else ""]
+	roles["Espace"] = ["sauter", "2" if deux else ""]
+	roles["C"] = ["utiliser", "2" if deux else ""]
+	roles["V"] = ["boost", "2" if deux else ""]
+	if not deux:
+		roles["Entrée"] = ["utiliser", ""]
+	var rangees := [
+		["A", "Z", "E", "R", "T", "Y", "U", "I", "O", "P", "Entrée"],
+		["Q", "S", "D", "F", "G", "H", "J", "K", "L", "M", ""],
+		["W", "X", "C", "V", "B", "N", ",", ";", ":", "↑", ""],
+		["", "", "Espace", "", "←", "↓", "→"],
+	]
+	var clavier := VBoxContainer.new()
+	clavier.add_theme_constant_override("separation", 6)
+	carte.add_child(clavier)
+	for r in rangees.size():
+		var ligne := HBoxContainer.new()
+		ligne.add_theme_constant_override("separation", 6)
+		clavier.add_child(ligne)
+		# Chaque rangée d'un clavier est un peu décalée par rapport à celle du dessus.
+		var decalage := Control.new()
+		decalage.custom_minimum_size.x = [0, 16, 40, 0][r]
+		ligne.add_child(decalage)
+		for nom in rangees[r]:
+			var touche := PanelContainer.new()
+			touche.custom_minimum_size = Vector2(52, 46)
+			if nom == "Espace":
+				touche.custom_minimum_size.x = 52 * 6 + 30
+			elif nom == "Entrée":
+				touche.custom_minimum_size.x = 96
+			elif nom == "" and r == 3:
+				touche.custom_minimum_size.x = 62
+			var style := StyleBoxFlat.new()
+			style.set_corner_radius_all(10)
+			style.bg_color = CARTE_CLAIRE
+			style.border_width_bottom = 4
+			style.border_color = CARTE_CLAIRE.darkened(0.15)
+			var encre := DISCRET
+			if roles.has(nom):
+				style.bg_color = Color(COULEURS_TOUCHES[roles[nom][0]])
+				style.border_color = style.bg_color.darkened(0.25)
+				encre = Color.WHITE
+			if nom == "":
+				style.bg_color = Color(0, 0, 0, 0)
+				style.border_color = Color(0, 0, 0, 0)
+			touche.add_theme_stylebox_override("panel", style)
+			ligne.add_child(touche)
+			var lettre := _texte(touche, nom + ((" · J" + roles[nom][1]) if roles.has(nom) and roles[nom][1] != "" and nom.length() > 1 else ""), 17, encre, true)
+			lettre.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			lettre.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# La légende : une pastille de couleur par action.
+	var en_avion: bool = choix["avions"]
+	var legende := GridContainer.new()
+	legende.columns = 2
+	legende.add_theme_constant_override("h_separation", 12)
+	legende.add_theme_constant_override("v_separation", 8)
+	carte.add_child(legende)
+	for ligne in [
+			["conduire", "Piloter : gauche et droite pour tourner, haut pour piquer, bas pour monter." if en_avion else "Conduire : haut pour avancer, bas pour freiner, gauche et droite pour tourner."],
+			["sauter", "Freiner." if en_avion else "Sauter. Si on la tient en tournant : déraper (et gagner un turbo en la lâchant)."],
+			["utiliser", "Utiliser son objet. Si on n'en a pas : tirer un pépin."],
+			["boost", "Lâcher le boost, quand la jauge en bas à droite est remplie."]]:
+		var pastille := Panel.new()
+		pastille.custom_minimum_size = Vector2(34, 24)
+		pastille.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var rond := StyleBoxFlat.new()
+		rond.bg_color = Color(COULEURS_TOUCHES[ligne[0]])
+		rond.set_corner_radius_all(8)
+		pastille.add_theme_stylebox_override("panel", rond)
+		legende.add_child(pastille)
+		_texte(legende, ligne[1], 16, TEXTE)
+	var plus := "À deux : le joueur 1 a les flèches et K, L, M. Le joueur 2 a Z, Q, S, D et Espace, C, V." if deux else "Tout seul, on a le choix : les flèches avec Espace, C, V (main gauche), ou bien Z, Q, S, D avec K, L, M (main droite)."
+	var note := _texte(carte, plus + "\nManette : stick pour tourner, A accélérer, B freiner, LB sauter, RB déraper, X pépin, Y objet, gâchette gauche boost.", 14, DISCRET)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size.x = 640
+	var fermer := _bouton("J'ai compris !", ACCENT, Color.WHITE, 22)
+	fermer.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	fermer.pressed.connect(voile.queue_free)
+	carte.add_child(fermer)
+	fermer.grab_focus()
 
 
 # Le menu du mode Skate : les joueurs à gauche, les règles et les figures à droite.
@@ -554,7 +704,8 @@ func _carte_du_joueur(parent: Control, j: int) -> void:
 	if choix["skate"]:
 		vehicule = S.PLANCHES[choix["planches"][j]]
 
-	_apercu(carte, pilote, vehicule, choix["avions"] and not choix["skate"])
+	var chapeau := _chapeau_du_joueur(j)
+	_apercu(carte, pilote.merged({"chapeau": chapeau}, true) if not chapeau.is_empty() else pilote, vehicule, choix["avions"] and not choix["skate"])
 
 	_selecteur(carte, pilote["nom"], Color(pilote["couleur"]).lightened(0.2), 28,
 		func(): choix["pilotes"][j] = _pilote_voisin(choix["pilotes"][j], -1),
@@ -565,6 +716,13 @@ func _carte_du_joueur(parent: Control, j: int) -> void:
 		_selecteur(carte, "Skin : " + Coupes.SKINS[choix["skins"][j]]["nom"], TEXTE, 18,
 			func(): choix["skins"][j] = (choix["skins"][j] + skins - 1) % skins,
 			func(): choix["skins"][j] = (choix["skins"][j] + 1) % skins)
+	# Les chapeaux achetés au magasin (les pilotes du magasin n'en portent pas).
+	var coiffes: Array = range(Chapeaux.CHAPEAUX.size()).filter(func(c): return Magasin.possede_chapeau(Chapeaux.CHAPEAUX[c]) or essai_chapeau)
+	if coiffes.size() > 1 and not pilote.has("prix") and not choix["skate"]:
+		var rang_chapeau: int = maxi(0, coiffes.find(choix["chapeaux"][j]))
+		_selecteur(carte, "Chapeau : " + str(Chapeaux.CHAPEAUX[coiffes[rang_chapeau]]["nom"]).to_lower(), DISCRET, 15,
+			func(): _choisir_un_chapeau(j, coiffes[(rang_chapeau + coiffes.size() - 1) % coiffes.size()]),
+			func(): _choisir_un_chapeau(j, coiffes[(rang_chapeau + 1) % coiffes.size()]), 34)
 	if choix["skate"]:
 		# En skate, on choisit seulement sa planche : elles roulent toutes pareil.
 		var planches: int = S.PLANCHES.size()
@@ -668,9 +826,10 @@ func _montrer_le_magasin(page: Control) -> void:
 	nom_du_rayon.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var graines: int = Magasin.graines()
 	_texte(entete, "%d graines" % graines, 20, JAUNE, true).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_reglette(entete, "Rayon", ["Voitures", "Avions", "Pilotes"], 2 if rayon_pilotes else (1 if rayon_avions else 0), func(i):
+	_reglette(entete, "Rayon", ["Voitures", "Avions", "Pilotes", "Chapeaux"], 3 if rayon_chapeaux else (2 if rayon_pilotes else (1 if rayon_avions else 0)), func(i):
 		rayon_avions = i == 1
-		rayon_pilotes = i == 2)
+		rayon_pilotes = i == 2
+		rayon_chapeaux = i == 3)
 	var retour := _bouton("Retour au menu", ACCENT, Color.WHITE, 17)
 	retour.pressed.connect(func():
 		au_magasin = false
@@ -679,6 +838,9 @@ func _montrer_le_magasin(page: Control) -> void:
 
 	if rayon_pilotes:
 		_rayon_des_pilotes(page, graines)
+		return
+	if rayon_chapeaux:
+		_rayon_des_chapeaux(page, graines)
 		return
 
 	# Les véhicules sont rangés sur deux étagères.
@@ -722,7 +884,8 @@ func _montrer_le_magasin(page: Control) -> void:
 		elif graines >= prix:
 			var acheter := _bouton("Acheter", ACCENT, Color.WHITE, 16)
 			acheter.pressed.connect(func():
-				Magasin.acheter(numero, rayon_avions)
+				if Magasin.acheter(numero, rayon_avions):
+					Sons.jouer(self, "achat")
 				_montrer_menu())
 			carte.add_child(acheter)
 		else:
@@ -734,6 +897,59 @@ func _montrer_le_magasin(page: Control) -> void:
 
 	var aide := _texte(page, "On gagne des graines en finissant une course (plus on est bien classé, plus on en gagne), en réussissant les défis des circuits et en gagnant des étoiles au défi du jour.", 15, Color.WHITE)
 	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+# Le rayon des chapeaux (donnees/chapeaux.gd) : on les voit sur la tête de son pilote.
+func _rayon_des_chapeaux(page: Control, graines: int) -> void:
+	var rayon := GridContainer.new()
+	rayon.columns = 4
+	rayon.add_theme_constant_override("h_separation", 8)
+	rayon.add_theme_constant_override("v_separation", 8)
+	rayon.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(rayon)
+	var pilote: Dictionary = Pilotes.PILOTES[choix["pilotes"][0]]
+	if pilote.has("prix"):
+		pilote = Pilotes.PILOTES[0]  # les pilotes du magasin ne portent pas de chapeau : on montre le premier fruit
+	for numero in range(1, Chapeaux.CHAPEAUX.size()):
+		var chapeau: Dictionary = Chapeaux.CHAPEAUX[numero]
+		var carte := _carte(rayon, chapeau["nom"])
+		carte.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		carte.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_apercu(carte, pilote.merged({"chapeau": chapeau}, true), Vehicules.VEHICULES[0], false, true)
+		var prix := int(chapeau["prix"])
+		if Magasin.possede_chapeau(chapeau):
+			var porte: bool = choix["chapeaux"][0] == numero
+			var mettre := _bouton("Sur ta tête" if porte else "Le mettre", CARTE if porte else CARTE_CLAIRE, JAUNE if porte else TEXTE, 16)
+			mettre.pressed.connect(func():
+				_choisir_un_chapeau(0, 0 if porte else numero)
+				_montrer_menu())
+			carte.add_child(mettre)
+		elif graines >= prix:
+			_texte(carte, "%d graines" % prix, 16, JAUNE, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			var acheter := _bouton("Acheter", ACCENT, Color.WHITE, 16)
+			acheter.pressed.connect(func():
+				if Magasin.acheter_chapeau(chapeau):
+					_choisir_un_chapeau(0, numero)
+					Sons.jouer(self, "achat")
+				_montrer_menu())
+			carte.add_child(acheter)
+		else:
+			_texte(carte, "%d graines" % prix, 16, JAUNE, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			var trop_cher := _bouton("Il manque %d" % (prix - graines), CARTE_CLAIRE, DISCRET, 14)
+			trop_cher.disabled = true
+			trop_cher.add_theme_color_override("font_disabled_color", DISCRET)
+			trop_cher.add_theme_stylebox_override("disabled", trop_cher.get_theme_stylebox("normal"))
+			carte.add_child(trop_cher)
+	var aide := _texte(page, "Un chapeau ne change pas la conduite : c'est juste pour faire le beau. On choisit celui qu'on porte dans le menu, sous son pilote.", 15, Color.WHITE)
+	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+# Change le chapeau d'un joueur, et s'en souvient pour la prochaine fois.
+func _choisir_un_chapeau(j: int, numero: int) -> void:
+	choix["chapeaux"][j] = numero
+	var tout := Defi._lire()
+	tout["chapeaux"] = choix["chapeaux"]
+	Defi._ecrire(tout)
 
 
 # Le rayon des pilotes : ceux qui s'achètent (clé "prix" dans donnees/pilotes.gd). Ils sont très chers !
@@ -788,6 +1004,7 @@ func _rayon_des_pilotes(page: Control, graines: int) -> void:
 			acheter.pressed.connect(func():
 				if Magasin.acheter_pilote(pilote):
 					choix["pilotes"][0] = numero
+					Sons.jouer(self, "achat")
 				_montrer_menu())
 			fiche.add_child(acheter)
 		else:
@@ -824,7 +1041,11 @@ func _carte_du_circuit(parent: Control) -> void:
 	# La météo : au hasard, ou celle qu'on veut parmi celles du circuit. Elle prend la place
 	# de la ligne d'informations (quand le circuit n'a qu'un seul temps possible, on garde les informations).
 	var meteos: Array = [""] + _meteos_du_circuit()
-	if meteos.size() > 2:
+	if not _circuit_ouvert(choix["circuit"]):
+		var manque: int = int(circuit["boss"]) - Histoire.battus()
+		var verrou := _texte(carte, "Fermé : bats encore %d boss dans l'histoire pour l'ouvrir." % manque, 14, ACCENT, true)
+		verrou.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	elif meteos.size() > 2:
 		var rang: int = maxi(0, meteos.find(choix["meteo"]))
 		var nom: String = "au hasard" if rang == 0 else str(Meteo.METEOS[meteos[rang]]["nom"]).to_lower()
 		_selecteur(carte, "Météo : " + nom, JAUNE if rang > 0 else DISCRET, 15,
@@ -1245,6 +1466,7 @@ func _bouton(texte: String, fond: Color, encre: Color, taille: int) -> Button:
 		couleur = OR
 	for etat in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		bouton.add_theme_color_override(etat, couleur)
+	bouton.pressed.connect(func(): Sons.jouer(self, "clic", 0.5))
 	return bouton
 
 
@@ -1275,6 +1497,7 @@ func _nettoyer() -> void:
 	titre_ecran = null
 	defilants.clear()
 	bolides.clear()
+	sauteurs.clear()
 	menu = null
 	resultats = null
 	course = null
@@ -1302,6 +1525,8 @@ func _lancer(demo: bool) -> void:
 	course.demo = demo or essai_coupe != "" or essai_duel != ""
 	course.meteo = _meteo_choisie()
 	course.acceleration_auto = choix["auto"]
+	course.niveau = choix["niveau"]
+	course.chapeaux = range(joueurs).map(func(j): return _chapeau_du_joueur(j))
 	course.tenues = _tenues(joueurs)
 	add_child(course)
 	course.finie.connect(_montrer_resultats)
@@ -1396,7 +1621,13 @@ func _montrer_resultats(classement: Array) -> void:
 		titre = "%s  ·  course %d / %d" % [coupe["nom"], grand_prix["manche"] + 1, coupe["circuits"].size()]
 	elif not aventure.is_empty():
 		titre = "Chapitre %d  ·  %s" % [aventure["chapitre"] + 1, "le duel" if aventure["duel"] else "la course"]
-	var carte := _carte(centre, titre)
+	var rangee := HBoxContainer.new()
+	rangee.add_theme_constant_override("separation", 18)
+	centre.add_child(rangee)
+	# Le podium : pour une vraie course, avec au moins trois pilotes à l'arrivée.
+	if classement.size() >= 3 and not classement.any(func(r): return r.get("boss", false)) and not (course != null and course.epreuve == "skate"):
+		_podium(rangee, classement)
+	var carte := _carte(rangee, titre)
 	carte.custom_minimum_size.x = 440
 	_texte(carte, "Classement", 34, TEXTE, true)
 
@@ -1565,6 +1796,103 @@ func _montrer_resultats(classement: Array) -> void:
 		get_tree().quit()
 
 
+# Le podium : les trois premiers debout sur leurs marches, sous une pluie de confettis.
+# Le vainqueur saute de joie.
+func _podium(parent: Control, classement: Array) -> void:
+	var cadre := SubViewportContainer.new()
+	cadre.stretch = true
+	cadre.custom_minimum_size = Vector2(430, 430)
+	parent.add_child(cadre)
+	var scene := SubViewport.new()
+	scene.own_world_3d = true
+	scene.transparent_bg = true
+	scene.msaa_3d = Viewport.MSAA_4X
+	cadre.add_child(scene)
+	var air := Environment.new()
+	air.background_mode = Environment.BG_CLEAR_COLOR
+	air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	air.ambient_light_color = Color("#dfe6ff")
+	air.ambient_light_energy = 0.85
+	var monde := WorldEnvironment.new()
+	monde.environment = air
+	scene.add_child(monde)
+	var soleil := DirectionalLight3D.new()
+	soleil.rotation_degrees = Vector3(-45, 150, 0)
+	scene.add_child(soleil)
+	# Les marches : le premier au milieu, le deuxième à gauche, le troisième à droite.
+	var marches := [[0.0, 1.7], [2.3, 1.15], [-2.3, 0.75]]
+	for rang in 3:
+		var marche := BoxMesh.new()
+		marche.size = Vector3(2.2, marches[rang][1], 2.0)
+		var bloc := MeshInstance3D.new()
+		bloc.mesh = marche
+		var teinte := StandardMaterial3D.new()
+		teinte.albedo_color = Color(Coupes.COULEUR_TROPHEES[rang])
+		teinte.metallic = 0.4
+		teinte.roughness = 0.35
+		bloc.material_override = teinte
+		bloc.position = Vector3(marches[rang][0], marches[rang][1] / 2.0, 0)
+		scene.add_child(bloc)
+		var numero := Label3D.new()
+		numero.text = str(rang + 1)
+		numero.font = TITRE
+		numero.font_size = 150
+		numero.outline_size = 30
+		numero.modulate = Color.WHITE
+		numero.outline_modulate = TEXTE
+		numero.position = Vector3(marches[rang][0], marches[rang][1] / 2.0, -1.02)
+		numero.rotation.y = PI
+		scene.add_child(numero)
+		# Le fruit, debout sur sa marche.
+		var trouves: Array = Pilotes.PILOTES.filter(func(p): return p["nom"] == classement[rang]["nom"])
+		if trouves.is_empty():
+			continue
+		var pilote: Dictionary = trouves[0]
+		if classement[rang]["humain"]:
+			var j: int = maxi(0, choix["pilotes"].find(Pilotes.PILOTES.find(pilote)))
+			if Coupe.cadeau_gagne("skins"):
+				pilote = Coupe.habiller(pilote, choix["skins"][j])
+			if not _chapeau_du_joueur(j).is_empty():
+				pilote = pilote.merged({"chapeau": _chapeau_du_joueur(j)}, true)
+		var fruit := Node3D.new()
+		Fruit._pilote(fruit, pilote, true)
+		fruit.position = Vector3(marches[rang][0], marches[rang][1] - 0.5, 0)
+		scene.add_child(fruit)
+		sauteurs.append([fruit, fruit.position.y, rang * 1.3, 0.55 if rang == 0 else 0.12])
+	# Les confettis.
+	var papier := BoxMesh.new()
+	papier.size = Vector3(0.14, 0.14, 0.02)
+	var couleurs := StandardMaterial3D.new()
+	couleurs.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	couleurs.vertex_color_use_as_albedo = true
+	papier.material = couleurs
+	var confettis := CPUParticles3D.new()
+	confettis.mesh = papier
+	confettis.amount = 160
+	confettis.lifetime = 4.5
+	confettis.preprocess = 2.0
+	confettis.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	confettis.emission_box_extents = Vector3(4.5, 0.2, 1.5)
+	confettis.position = Vector3(0, 7.0, 0)
+	confettis.direction = Vector3.DOWN
+	confettis.spread = 25.0
+	confettis.gravity = Vector3(0, -1.2, 0)
+	confettis.initial_velocity_min = 0.6
+	confettis.initial_velocity_max = 1.8
+	confettis.angular_velocity_min = -300.0
+	confettis.angular_velocity_max = 300.0
+	var melange := Gradient.new()
+	melange.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
+	melange.colors = PackedColorArray([Color("#ff5252"), Color("#ffd740"), Color("#69f0ae"), Color("#40c4ff"), Color("#e040fb")])
+	confettis.color_initial_ramp = melange
+	scene.add_child(confettis)
+	var camera := Camera3D.new()
+	camera.fov = 40.0
+	scene.add_child(camera)
+	camera.position = Vector3(0, 3.4, -10.5)
+	camera.look_at(Vector3(0, 2.0, 0))
+
+
 # Le classement final de la coupe : on additionne les points, et le podium gagne un trophée.
 func _fin_de_la_coupe() -> void:
 	_nettoyer()
@@ -1679,6 +2007,9 @@ func _process(dt: float) -> void:
 	for plateau in tournants:
 		if is_instance_valid(plateau):
 			plateau.rotation.y = angle
+	for s in sauteurs:
+		if is_instance_valid(s[0]):
+			s[0].position.y = s[1] + absf(sin(angle * 6.0 + s[2])) * s[3]
 	if capture != "" and essai_derapage == "" and essai_bonus == "" and essai_raccourci == "" and essai_skate == "" and essai_duel == "" and course != null and course.temps > 4.0:
 		get_viewport().get_texture().get_image().save_png(capture)
 		get_tree().quit()
@@ -1722,9 +2053,11 @@ func _process(dt: float) -> void:
 			get_tree().quit()
 	if essai_bonus != "" and course != null:
 		var kart = course.vues[0]["kart"]
+		if essai_objet != "" and kart.objet == "" and course.temps > 2.0:
+			kart.objet = essai_objet  # pour essayer un objet précis : on le redonne dès qu'il est utilisé
 		if course.temps >= essai_trace:
 			essai_trace += 0.25
-			print("t=%.2f hauteur=%.2f pépins=%d objet=%s en vol=%d flaques=%d bouclier=%.1f turbo=%.1f vitesse=%.1f" % [course.temps, kart.ou_suis_je().y, kart.pepins, kart.objet, course.pepins.size(), course.flaques.size(), kart.bouclier, kart.turbo, kart.vitesse])
+			print("t=%.2f hauteur=%.2f pépins=%d objet=%s en vol=%d flaques=%d bouclier=%.1f turbo=%.1f vitesse=%.1f fusée=%.1f foudroyés=%d" % [course.temps, kart.ou_suis_je().y, kart.pepins, kart.objet, course.pepins.size(), course.flaques.size(), kart.bouclier, kart.turbo, kart.vitesse, kart.fusee, course.karts.filter(func(k): return k.foudroye > 0.0).size()])
 		if course.temps > 1.3 and capture == "":
 			capture = "fait"
 			get_viewport().get_texture().get_image().save_png(essai_bonus)
