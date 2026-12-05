@@ -67,7 +67,7 @@ var essai_circuit := -1
 var capture := ""
 var essai_derapage := ""
 var essai_bonus := ""
-var essai_objet := ""   # avec --essai-bonus : l'objet à essayer ("banane", "eclair", "fusee"...)
+var essai_objet := ""   # avec --essai-bonus : l'objet à essayer ("chataigne", "citron", "piment"...)
 var essai_trace := 0.0
 var essai_raccourci := ""
 var essai_secret := false
@@ -2057,7 +2057,7 @@ func _process(dt: float) -> void:
 			kart.objet = essai_objet  # pour essayer un objet précis : on le redonne dès qu'il est utilisé
 		if course.temps >= essai_trace:
 			essai_trace += 0.25
-			print("t=%.2f hauteur=%.2f pépins=%d objet=%s en vol=%d flaques=%d bouclier=%.1f turbo=%.1f vitesse=%.1f fusée=%.1f foudroyés=%d" % [course.temps, kart.ou_suis_je().y, kart.pepins, kart.objet, course.pepins.size(), course.flaques.size(), kart.bouclier, kart.turbo, kart.vitesse, kart.fusee, course.karts.filter(func(k): return k.foudroye > 0.0).size()])
+			print("t=%.2f hauteur=%.2f pépins=%d objet=%s en vol=%d flaques=%d bouclier=%.1f turbo=%.1f vitesse=%.1f piment=%.1f citronnés=%d" % [course.temps, kart.ou_suis_je().y, kart.pepins, kart.objet, course.pepins.size(), course.flaques.size(), kart.bouclier, kart.turbo, kart.vitesse, kart.piment, course.karts.filter(func(k): return k.pique > 0.0).size()])
 		if course.temps > 1.3 and capture == "":
 			capture = "fait"
 			get_viewport().get_texture().get_image().save_png(essai_bonus)

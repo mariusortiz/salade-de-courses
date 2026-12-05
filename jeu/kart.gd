@@ -4,8 +4,8 @@ extends Node3D
 
 signal tire(kart: Node3D)   # le kart lance un pépin
 signal verse(kart: Node3D)  # le kart verse une flaque de jus
-signal pose(kart: Node3D)   # le kart pose une peau de banane
-signal foudre(kart: Node3D) # le kart lance un éclair sur tous les autres
+signal pose(kart: Node3D)   # le kart pose une bogue de châtaigne
+signal presse(kart: Node3D) # le kart presse un citron : ça gicle dans les yeux de tous les autres
 
 const R = preload("res://donnees/reglages.gd")
 const Fruit = preload("res://jeu/fruit.gd")
@@ -60,9 +60,8 @@ var bouclier := 0.0       # secondes de bouclier qui restent
 var dores := false        # true = ses pépins sont dorés (un cadeau des coupes)
 var toupie := 0.0         # secondes de tête-à-queue qui restent
 var englue := 0.0         # secondes de ralentissement dans le jus qui restent
-var foudroye := 0.0       # secondes pendant lesquelles on est tout petit, après un éclair
-var fusee := 0.0          # secondes de fusée qui restent
-var taille_vue := 1.0     # la taille du kart à l'écran (plus petit quand on est foudroyé)
+var pique := 0.0          # secondes pendant lesquelles le citron nous pique les yeux
+var piment := 0.0         # secondes de piment qui restent
 var repos_saut := 0.0
 # Ce que le joueur a fait pendant la course, pour les défis.
 var touches := 0          # obstacles touchés
@@ -316,8 +315,8 @@ func ramasser() -> void:
 		annonce = "+%d pépins" % R.PEPINS_PAR_BONUS
 	else:
 		objet = bonus
-		annonce = {"turbo": "Turbo !", "bouclier": "Bouclier !", "jus": "Jus !", "banane": "Peau de banane !",
-			"eclair": "Éclair !", "fusee": "Fusée !"}.get(bonus, bonus)
+		annonce = {"turbo": "Turbo !", "bouclier": "Bouclier !", "jus": "Jus !", "chataigne": "Châtaigne !",
+			"citron": "Citron !", "piment": "Piment !"}.get(bonus, bonus)
 	annonce_temps = 1.5
 	attente_ordi = randf_range(1.5, 5.0)
 
@@ -355,26 +354,26 @@ func _utiliser_objet() -> void:
 			bouclier = R.BOUCLIER_DUREE
 		"jus":
 			verse.emit(self)
-		"banane":
+		"chataigne":
 			pose.emit(self)
-		"eclair":
-			foudre.emit(self)
-		"fusee":
-			fusee = R.FUSEE_DUREE
+		"citron":
+			presse.emit(self)
+		"piment":
+			piment = R.PIMENT_DUREE
 	objet = ""
 
 
-# Un éclair lancé par un autre : on devient tout petit et on ralentit, sauf avec un bouclier ou en fusée.
-func foudroyer() -> void:
-	if bouclier <= 0.0 and fusee <= 0.0 and arrivee < 0.0:
-		foudroye = R.ECLAIR_DUREE
+# Du citron dans les yeux : on y voit jaune et on ralentit, sauf avec un bouclier ou sous piment.
+func piquer() -> void:
+	if bouclier <= 0.0 and piment <= 0.0 and arrivee < 0.0:
+		pique = R.CITRON_DUREE
 
 
 # Le kart reçoit un pépin : tête-à-queue, sauf si le bouclier le protège.
 # Un pépin doré fait éclater le bouclier et fait quand même faire un tête-à-queue, plus long.
 func recevoir_pepin(dore := false) -> void:
-	if fusee > 0.0:
-		return  # rien n'arrête une fusée
+	if piment > 0.0:
+		return  # rien n'arrête un kart au piment
 	if bouclier > 0.0:
 		bouclier = 0.0  # le bouclier éclate
 		if not dore:
@@ -402,7 +401,7 @@ func _ranger() -> void:
 
 
 func heurter() -> void:
-	if protege > 0.0 or fusee > 0.0:
+	if protege > 0.0 or piment > 0.0:
 		return
 	protege = R.TETE_A_QUEUE + 2.0
 	touches += 1
@@ -415,7 +414,7 @@ func heurter() -> void:
 
 # Le kart roule dans une flaque de jus : il est ralenti, sauf avec un bouclier.
 func rouler_dans_le_jus() -> void:
-	if bouclier <= 0.0 and fusee <= 0.0:
+	if bouclier <= 0.0 and piment <= 0.0:
 		englue = 1.0
 
 
@@ -444,9 +443,9 @@ func _bonus_de_l_ordi(dt: float) -> void:
 func _gerer_les_bonus(dt: float) -> bool:
 	bouclier = maxf(0.0, bouclier - dt)
 	englue = maxf(0.0, englue - dt)
-	foudroye = maxf(0.0, foudroye - dt)
-	fusee = maxf(0.0, fusee - dt)
-	if fusee > 0.0:
+	pique = maxf(0.0, pique - dt)
+	piment = maxf(0.0, piment - dt)
+	if piment > 0.0:
 		turbo = maxf(turbo, 0.15)
 	annonce_temps = maxf(0.0, annonce_temps - dt)
 	repos_saut = maxf(0.0, repos_saut - dt)
@@ -493,8 +492,7 @@ func _avancer(dt: float) -> void:
 	var volant := 0.0
 	var gaz := 0.0
 	if actif:
-		# En fusée, le kart suit la route tout seul.
-		var ordre := _pilote_auto() if auto or fusee > 0.0 else commande
+		var ordre := _pilote_auto() if auto else commande
 		volant = ordre.x
 		gaz = ordre.y
 
@@ -565,10 +563,10 @@ func _avancer(dt: float) -> void:
 		var limite := vmax * bonus_vitesse * (R.HERBE if sol == "herbe" else 1.0)
 		if englue > 0.0:
 			limite *= R.JUS_RALENTI
-		if foudroye > 0.0:
-			limite *= R.ECLAIR_RALENTI
-		if fusee > 0.0:
-			limite *= R.FUSEE_FORCE
+		if pique > 0.0:
+			limite *= R.CITRON_RALENTI
+		if piment > 0.0:
+			limite *= R.PIMENT_FORCE
 		if en_toupie:
 			limite *= 0.2
 		if saute:
@@ -631,8 +629,7 @@ func _dessiner(dt: float) -> void:
 	var droite := avant.cross(normale).normalized()
 	var tete_a_queue := toupie / R.TETE_A_QUEUE * TAU * 2.0  # deux tours sur soi-même
 	var base := Basis(droite, normale, -avant).rotated(avant, -penche).rotated(normale, -travers + tete_a_queue)
-	taille_vue = lerpf(taille_vue, 0.55 if foudroye > 0.0 else 1.0, minf(1.0, dt * 8.0))
-	visuel.global_transform = Transform3D(base.scaled(Vector3.ONE * taille_vue), boule.global_position - normale * RAYON)
+	visuel.global_transform = Transform3D(base, boule.global_position - normale * RAYON)
 	bulle.visible = bouclier > 0.0
 	_animer_les_flammes()
 

@@ -77,11 +77,11 @@ static func _fabriquer(nom: String) -> AudioStreamWAV:
 			return _wav(_suite([[440, 0.08], [554, 0.08], [660, 0.08], [880, 0.2]], "rond"))
 		"jus":
 			return _wav(_note(500, 140, 0.3, "rond", 0.6))
-		"eclair":
-			return _wav(_melange(_souffle(0.7, 0.75, true), _note(1500, 90, 0.35, "scie", 0.4)))
-		"fusee":
+		"citron":
+			return _wav(_melange(_souffle(0.35, 0.1, true), _note(1400, 500, 0.3, "rond", 0.45)))
+		"piment":
 			return _wav(_melange(_note(120, 1300, 0.9, "scie", 0.4), _souffle(0.9, 0.3, true)))
-		"banane":
+		"chataigne":
 			return _wav(_note(820, 300, 0.2, "rond", 0.6))
 		"tour":
 			return _wav(_suite([[784, 0.1], [1047, 0.22]], "carre"))

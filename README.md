@@ -28,9 +28,9 @@ le kart sans tenir la flèche du haut (la flèche du bas freine toujours) : prat
   Quand elles deviennent jaunes puis roses, relâcher donne un turbo.
 - Les cagettes sur la route donnent un bonus au hasard : des pépins à tirer (un kart touché fait
   un tête-à-queue), un turbo, un bouclier, du jus à verser derrière soi pour ralentir les autres,
-  une peau de banane à poser (tête-à-queue pour le premier qui roule dessus), un éclair (tous les
-  autres deviennent tout petits et ralentissent) ou une fusée (le kart fonce tout seul pendant
-  trois secondes, et rien ne l'arrête). Les pépins se tirent tout de suite ; les objets se gardent
+  une bogue de châtaigne à poser (tête-à-queue pour le premier qui roule dessus), un citron (une
+  giclée dans les yeux de tous les autres : ils y voient jaune et ralentissent) ou un piment (un
+  très gros turbo de trois secondes, pendant lequel rien n'arrête le kart). Les pépins se tirent tout de suite ; les objets se gardent
   en réserve.
 - En haut à gauche, la mini-carte montre le circuit et un point par kart. Si on roule à l'envers,
   « Demi-tour ! » clignote à l'écran.

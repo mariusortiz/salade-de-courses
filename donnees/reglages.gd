@@ -76,14 +76,14 @@ const SAUT_FORCE := 6.5       # plus grand = on saute plus haut (au-dessus de 7,
 # Les bonus : chaque cagette donne une chose au hasard dans cette liste.
 # Répète un mot pour qu'il sorte plus souvent. Les mots possibles :
 # "pepins" (des pépins à tirer), "turbo", "bouclier", "jus" (une flaque à verser derrière soi),
-# "banane" (une peau de banane à poser derrière soi), "eclair" (il rapetisse et ralentit tous les
-# autres), "fusee" (le kart fonce tout seul, et rien ne peut l'arrêter).
-const BONUS := ["pepins", "pepins", "pepins", "turbo", "bouclier", "jus", "banane", "banane", "eclair", "fusee"]
-const BANANE_DUREE := 25.0    # secondes pendant lesquelles la peau de banane reste sur la route
-const ECLAIR_DUREE := 3.5     # secondes pendant lesquelles les autres sont tout petits
-const ECLAIR_RALENTI := 0.6   # leur vitesse pendant ce temps (0.6 = 60 % de la vitesse normale)
-const FUSEE_DUREE := 3.0      # secondes de fusée
-const FUSEE_FORCE := 1.25     # la fusée va encore plus vite qu'un turbo (1.25 = 25 % de plus)
+# "chataigne" (une bogue pleine de piquants à poser derrière soi), "citron" (une giclée dans les yeux
+# de tous les autres : ils y voient jaune et ralentissent), "piment" (un très gros turbo : rien n'arrête le kart).
+const BONUS := ["pepins", "pepins", "pepins", "turbo", "bouclier", "jus", "chataigne", "chataigne", "citron", "piment"]
+const CHATAIGNE_DUREE := 25.0    # secondes pendant lesquelles la bogue de châtaigne reste sur la route
+const CITRON_DUREE := 3.5     # secondes pendant lesquelles le citron pique les yeux des autres
+const CITRON_RALENTI := 0.7   # leur vitesse pendant ce temps (0.7 = 70 % de la vitesse normale)
+const PIMENT_DUREE := 3.0     # secondes de piment
+const PIMENT_FORCE := 1.25    # le piment va encore plus vite qu'un turbo (1.25 = 25 % de plus)
 const CAGETTE_RETOUR := 4.0   # secondes avant qu'une cagette ramassée revienne
 const PEPINS_PAR_BONUS := 3
 const PEPINS_MAXIMUM := 9
