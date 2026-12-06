@@ -416,7 +416,7 @@ func _boutons(joueur: int) -> Array:
 		appuyes.append(Input.get_joy_axis(joueur, JOY_AXIS_TRIGGER_LEFT) > 0.3 if b == 4 else Input.is_joy_button_pressed(joueur, MANETTE[b]))
 	var clavier: Array = touches.map(func(liste): return liste.any(func(t): return Input.is_physical_key_pressed(t)))
 	if tactile:
-		clavier = [clavier[0] or _touche_tactile("sauter"), clavier[1] or _touche_tactile("utiliser"), clavier[2] or _touche_tactile("boost")]
+		clavier = [clavier[0] or _touche_tactile("sauter") or _touche_tactile("sauter2"), clavier[1] or _touche_tactile("utiliser"), clavier[2] or _touche_tactile("boost")]
 	# La première touche fait sauter, et déraper si on la tient en tournant.
 	appuyes[0] = appuyes[0] or clavier[0]
 	appuyes[1] = appuyes[1] or clavier[0]
@@ -437,33 +437,34 @@ func _boutons(joueur: int) -> Array:
 # Les boutons sont des ronds dessinés sur l'écran. On ne se sert pas de vrais boutons, parce qu'il
 # faut pouvoir en tenir plusieurs à la fois (tourner et sauter), avec plusieurs doigts.
 # Leur place est comptée depuis le coin en bas à gauche (les flèches) ou en bas à droite (les actions).
+# Les boutons tactiles. coin : -1 = accroché en bas à gauche, 1 = en bas à droite.
+# ou : la distance du milieu du bouton jusqu'à ce coin.
+# Une flèche dans chaque coin, sous les pouces. « Saut » existe des deux côtés : pour déraper,
+# on tourne avec un pouce et on tient « Saut » avec l'autre.
 const BOUTONS_TACTILES := {
 	"gauche": {"coin": -1, "ou": Vector2(95, 130), "rayon": 78.0, "texte": "", "fleche": Vector2.LEFT, "couleur": "#42a5f5"},
-	"droite": {"coin": -1, "ou": Vector2(275, 130), "rayon": 78.0, "texte": "", "fleche": Vector2.RIGHT, "couleur": "#42a5f5"},
-	"haut": {"coin": -1, "ou": Vector2(185, 285), "rayon": 56.0, "texte": "", "fleche": Vector2.UP, "couleur": "#42a5f5"},
-	"bas": {"coin": -1, "ou": Vector2(185, 285), "rayon": 56.0, "texte": "Frein", "couleur": "#78909c"},
-	"sauter": {"coin": 1, "ou": Vector2(125, 135), "rayon": 88.0, "texte": "Saut", "couleur": "#66bb6a"},
-	"utiliser": {"coin": 1, "ou": Vector2(300, 105), "rayon": 66.0, "texte": "Objet", "couleur": "#ffa726"},
-	"boost": {"coin": 1, "ou": Vector2(150, 305), "rayon": 66.0, "texte": "Boost", "couleur": "#ef5350"},
+	"droite": {"coin": 1, "ou": Vector2(95, 130), "rayon": 78.0, "texte": "", "fleche": Vector2.RIGHT, "couleur": "#42a5f5"},
+	"sauter": {"coin": -1, "ou": Vector2(95, 305), "rayon": 64.0, "texte": "Saut", "couleur": "#66bb6a"},
+	"sauter2": {"coin": 1, "ou": Vector2(95, 305), "rayon": 64.0, "texte": "Saut", "couleur": "#66bb6a"},
+	"utiliser": {"coin": -1, "ou": Vector2(255, 95), "rayon": 62.0, "texte": "Objet", "couleur": "#ffa726"},
+	"boost": {"coin": 1, "ou": Vector2(255, 95), "rayon": 62.0, "texte": "Boost", "couleur": "#ef5350"},
+	"bas": {"coin": -1, "ou": Vector2(245, 240), "rayon": 46.0, "texte": "Frein", "couleur": "#78909c"},
+}
+# En avion : monter et descendre prennent la place des deux « Saut », et le petit bouton freine.
+const BOUTONS_TACTILES_AVION := {
+	"gauche": {"coin": -1, "ou": Vector2(95, 130), "rayon": 78.0, "texte": "", "fleche": Vector2.LEFT, "couleur": "#42a5f5"},
+	"droite": {"coin": 1, "ou": Vector2(95, 130), "rayon": 78.0, "texte": "", "fleche": Vector2.RIGHT, "couleur": "#42a5f5"},
+	"haut": {"coin": -1, "ou": Vector2(95, 305), "rayon": 64.0, "texte": "", "fleche": Vector2.UP, "couleur": "#42a5f5"},
+	"bas": {"coin": 1, "ou": Vector2(95, 305), "rayon": 64.0, "texte": "", "fleche": Vector2.DOWN, "couleur": "#42a5f5"},
+	"utiliser": {"coin": -1, "ou": Vector2(255, 95), "rayon": 62.0, "texte": "Objet", "couleur": "#ffa726"},
+	"boost": {"coin": 1, "ou": Vector2(255, 95), "rayon": 62.0, "texte": "Boost", "couleur": "#ef5350"},
+	"sauter": {"coin": -1, "ou": Vector2(245, 240), "rayon": 46.0, "texte": "Frein", "couleur": "#78909c"},
 }
 
 func _poser_les_boutons_tactiles(parent: Control) -> void:
-	for nom in BOUTONS_TACTILES:
-		var fiche: Dictionary = BOUTONS_TACTILES[nom].duplicate()
-		if nom == "haut" and not aerien:
-			continue  # en kart, pas besoin de monter : à cette place, il y a le frein
-		if aerien:
-			# En avion : haut et bas l'un au-dessus de l'autre, entre les deux flèches.
-			if nom == "bas":
-				fiche["ou"] = Vector2(185, 62)
-				fiche["texte"] = ""
-				fiche["fleche"] = Vector2.DOWN
-				fiche["couleur"] = "#42a5f5"
-			if nom in ["gauche", "droite"]:
-				fiche["ou"].y = 175
-				fiche["ou"].x += -20.0 if nom == "gauche" else 20.0
-			if nom == "sauter":
-				fiche["texte"] = "Frein"
+	var boutons: Dictionary = BOUTONS_TACTILES_AVION if aerien else BOUTONS_TACTILES
+	for nom in boutons:
+		var fiche: Dictionary = boutons[nom]
 		var rayon: float = fiche["rayon"]
 		var rond := Panel.new()
 		rond.mouse_filter = Control.MOUSE_FILTER_IGNORE

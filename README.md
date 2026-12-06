@@ -24,8 +24,10 @@ Au clavier, il n'y a que trois touches d'action, côte à côte : Espace, C, V p
 (ou K, L, M pour la main droite). Dans le menu, le réglage « Accélérer : tout seul » fait avancer
 le kart sans tenir la flèche du haut (la flèche du bas freine toujours) : pratique pour les plus petits.
 
-Sur une tablette (un iPad), des boutons apparaissent sur l'écran pendant la course : deux flèches
-et un frein à gauche, « Saut », « Objet » et « Boost » à droite. Le kart accélère tout seul. Le
+Sur une tablette (un iPad), des boutons apparaissent sur l'écran pendant la course : une flèche
+dans chaque coin du bas, « Saut » juste au-dessus de chacune (pour déraper : on tourne avec un
+pouce, on tient « Saut » avec l'autre), puis « Objet » et « Frein » à gauche, « Boost » à droite.
+Le kart accélère tout seul. Le
 bouton « Menu », en haut, arrête la course (au clavier : Échap). Cela marche à un joueur, en kart
 et en avion ; pas encore en skate. Pour jouer en plein écran : dans Safari, « Partager » puis
 « Sur l'écran d'accueil ».

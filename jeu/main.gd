@@ -642,7 +642,7 @@ func _montrer_les_touches() -> void:
 		_texte(legende, ligne[1], 16, TEXTE)
 	var plus := "À deux : le joueur 1 a les flèches et K, L, M. Le joueur 2 a Z, Q, S, D et Espace, C, V." if deux else "Tout seul, on a le choix : les flèches avec Espace, C, V (main gauche), ou bien Z, Q, S, D avec K, L, M (main droite)."
 	if _tactile():
-		plus = "Sur tablette : pendant la course, les boutons sont sur l'écran (flèches et frein à gauche, Saut, Objet et Boost à droite), et le kart accélère tout seul.\n" + plus
+		plus = "Sur tablette : pendant la course, les boutons sont sur l'écran (une flèche dans chaque coin, Saut juste au-dessus), et le kart accélère tout seul.\n" + plus
 	var note := _texte(carte, plus + "\nManette : stick pour tourner, A accélérer, B freiner, LB sauter, RB déraper, X pépin, Y objet, gâchette gauche boost.", 14, DISCRET)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size.x = 640
