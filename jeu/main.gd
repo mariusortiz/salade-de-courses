@@ -13,6 +13,7 @@ const Fruit = preload("res://jeu/fruit.gd")
 const Defi = preload("res://jeu/defi.gd")
 const Magasin = preload("res://jeu/magasin.gd")
 const Skate = preload("res://jeu/skate.gd")
+const Fleche = preload("res://jeu/fleche.gd")
 const S = preload("res://donnees/skate.gd")
 const Coupes = preload("res://donnees/coupes.gd")
 const Coupe = preload("res://jeu/coupe.gd")
@@ -542,6 +543,7 @@ func _chapeau_du_joueur(j: int) -> Dictionary:
 
 # ── L'écran des touches ──────────────────────────────────────
 
+const FLECHES := {"↑": Vector2.UP, "↓": Vector2.DOWN, "←": Vector2.LEFT, "→": Vector2.RIGHT}
 const COULEURS_TOUCHES := {"conduire": "#42a5f5", "sauter": "#66bb6a", "utiliser": "#ffa726", "boost": "#ef5350"}
 
 # Le clavier dessiné, avec les touches du jeu en couleur. Il s'ouvre par-dessus le menu.
@@ -613,6 +615,10 @@ func _montrer_les_touches() -> void:
 			var lettre := _texte(touche, nom + ((" · J" + roles[nom][1]) if roles.has(nom) and roles[nom][1] != "" and nom.length() > 1 else ""), 17, encre, true)
 			lettre.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			lettre.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			if FLECHES.has(nom):
+				# Les flèches sont dessinées : les polices du jeu n'en ont pas.
+				lettre.text = ""
+				touche.add_child(Fleche.creer(FLECHES[nom], 9.0, encre))
 	# La légende : une pastille de couleur par action.
 	var en_avion: bool = choix["avions"]
 	var legende := GridContainer.new()

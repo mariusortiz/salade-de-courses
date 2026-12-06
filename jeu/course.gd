@@ -18,6 +18,7 @@ const H = preload("res://donnees/histoire.gd")
 const Meteo = preload("res://donnees/meteo.gd")
 const Polices = preload("res://jeu/polices.gd")
 const Sons = preload("res://jeu/sons.gd")
+const Fleche = preload("res://jeu/fleche.gd")
 
 # Sur une tablette, il n'y a ni clavier ni manette : on pose des boutons sur l'écran.
 var tactile := false    # true = les boutons tactiles sont affichés (un seul joueur)
@@ -437,9 +438,9 @@ func _boutons(joueur: int) -> Array:
 # faut pouvoir en tenir plusieurs à la fois (tourner et sauter), avec plusieurs doigts.
 # Leur place est comptée depuis le coin en bas à gauche (les flèches) ou en bas à droite (les actions).
 const BOUTONS_TACTILES := {
-	"gauche": {"coin": -1, "ou": Vector2(95, 130), "rayon": 78.0, "texte": "◀", "couleur": "#42a5f5"},
-	"droite": {"coin": -1, "ou": Vector2(275, 130), "rayon": 78.0, "texte": "▶", "couleur": "#42a5f5"},
-	"haut": {"coin": -1, "ou": Vector2(185, 285), "rayon": 56.0, "texte": "▲", "couleur": "#42a5f5"},
+	"gauche": {"coin": -1, "ou": Vector2(95, 130), "rayon": 78.0, "texte": "", "fleche": Vector2.LEFT, "couleur": "#42a5f5"},
+	"droite": {"coin": -1, "ou": Vector2(275, 130), "rayon": 78.0, "texte": "", "fleche": Vector2.RIGHT, "couleur": "#42a5f5"},
+	"haut": {"coin": -1, "ou": Vector2(185, 285), "rayon": 56.0, "texte": "", "fleche": Vector2.UP, "couleur": "#42a5f5"},
 	"bas": {"coin": -1, "ou": Vector2(185, 285), "rayon": 56.0, "texte": "Frein", "couleur": "#78909c"},
 	"sauter": {"coin": 1, "ou": Vector2(125, 135), "rayon": 88.0, "texte": "Saut", "couleur": "#66bb6a"},
 	"utiliser": {"coin": 1, "ou": Vector2(300, 105), "rayon": 66.0, "texte": "Objet", "couleur": "#ffa726"},
@@ -455,7 +456,8 @@ func _poser_les_boutons_tactiles(parent: Control) -> void:
 			# En avion : haut et bas l'un au-dessus de l'autre, entre les deux flèches.
 			if nom == "bas":
 				fiche["ou"] = Vector2(185, 62)
-				fiche["texte"] = "▼"
+				fiche["texte"] = ""
+				fiche["fleche"] = Vector2.DOWN
 				fiche["couleur"] = "#42a5f5"
 			if nom in ["gauche", "droite"]:
 				fiche["ou"].y = 175
@@ -485,10 +487,15 @@ func _poser_les_boutons_tactiles(parent: Control) -> void:
 		texte.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		texte.text = fiche["texte"]
 		texte.add_theme_font_override("font", grand)
-		texte.add_theme_font_size_override("font_size", 44 if fiche["texte"].length() == 1 else (30 if rayon > 70.0 else 22))
+		texte.add_theme_font_size_override("font_size", 30 if rayon > 70.0 else 22)
 		texte.add_theme_color_override("font_outline_color", Color("#1d2433"))
 		texte.add_theme_constant_override("outline_size", 8)
 		rond.add_child(texte)
+		if fiche.has("fleche"):
+			# Les flèches sont dessinées : les polices du jeu n'en ont pas.
+			var fleche := Fleche.creer(fiche["fleche"], rayon * 0.42, Color.WHITE, Color("#1d2433"))
+			fleche.set_anchors_preset(Control.PRESET_FULL_RECT)
+			rond.add_child(fleche)
 		pastilles[nom] = {"rond": rond, "style": style, "texte": texte, "rayon": rayon, "couleur": Color(fiche["couleur"])}
 	# Un vrai bouton, en haut au milieu, pour arrêter la course et revenir au menu.
 	var sortie := Button.new()
